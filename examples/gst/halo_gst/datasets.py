@@ -10,6 +10,7 @@ import random
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
+from datasets import Dataset
 from gst_env.cycle import SUMMARY_TOOL, TOOLS, CycleSession, generate_cycle_task
 from gst_env.expert import Expert
 from gst_env.generator import generate_task
@@ -419,3 +420,10 @@ def mixed_prompt_rows(per_tier: int, split: str) -> list[dict[str, Any]]:
         rows += [{**row, "tier": tier} for row in build(seeds)]
     rng.shuffle(rows)
     return rows
+
+
+def to_dataset(rows: list[dict[str, Any]]) -> Dataset:
+    """The rows as a Dataset with every row's columns (``Dataset.from_list`` keeps only the first row's); a row
+    without a column gets None in it."""
+    columns = list(dict.fromkeys(k for row in rows for k in row))
+    return Dataset.from_list([{k: row.get(k) for k in columns} for row in rows])

@@ -16,7 +16,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from datasets import Dataset  # noqa: E402
 from halo_gst.datasets import (  # noqa: E402
     CYCLE_EVAL_SEEDS,
     CYCLE_SFT_SEEDS,
@@ -55,6 +54,7 @@ from halo_gst.datasets import (  # noqa: E402
     recon_sft_row,
     rows_digest,
     sft_row,
+    to_dataset,
 )
 
 logger = logging.getLogger("gst.build")
@@ -95,7 +95,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     rows = SPLITS[args.split]()
-    ds = Dataset.from_list(rows)
+    ds = to_dataset(rows)
     args.out.mkdir(parents=True, exist_ok=True)
     ds.to_parquet(args.out / f"{args.split}.parquet")
     logger.info("%s: %d rows -> %s (digest %s)", args.split, len(ds), args.out, rows_digest(rows)[:16])

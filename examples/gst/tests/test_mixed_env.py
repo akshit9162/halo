@@ -4,7 +4,7 @@ of the tiers' tools is the run's one tool schema; the trainer's metrics split by
 import json
 
 import pytest
-from halo_gst.datasets import TIER_ROWS, mixed_prompt_rows, rows_digest
+from halo_gst.datasets import TIER_ROWS, mixed_prompt_rows, rows_digest, to_dataset
 from halo_gst.gstr1_env import generate_gstr1_task, golden_gstr1
 from halo_gst.mixed_env import MIXED_ENVIRONMENT_TYPE, TIERS, GstMixedEnvironment, union_tool_specs
 from halo_gst.recon_env import generate_recon_task, golden_reconciliation
@@ -111,3 +111,15 @@ MIXED_EVAL_DIGEST = "3d7615581f80bcc4d30f935f131d8e6d815e460f7e3219d6ed9fe5d7b5b
 
 def test_mixed_eval_split_fixed():
     assert rows_digest(mixed_prompt_rows(per_tier=50, split="eval")) == MIXED_EVAL_DIGEST
+
+
+def test_built_dataset_keeps_every_rows_columns():
+    """Dataset.from_list takes its columns from the first row: a cycle row's client_summary must survive a
+    non-cycle first row in the published split."""
+    rows = sorted(mixed_prompt_rows(per_tier=4, split="eval"), key=lambda r: r["tier"] == "gst_cycle")
+    assert "client_summary" not in rows[0]
+    ds = to_dataset(rows)
+    assert "client_summary" in ds.column_names
+    cycle = [r for r in ds if r["tier"] == "gst_cycle"]
+    assert {r["client_summary"] for r in cycle} == {True, False}
+    assert all(r["client_summary"] is None for r in ds if r["tier"] != "gst_cycle")
