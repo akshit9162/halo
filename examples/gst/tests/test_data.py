@@ -10,6 +10,9 @@ from halo_gst.datasets import (
     CYCLE_SFT_SEEDS,
     CYCLE_TRAIN_SEEDS,
     EVAL_SEEDS,
+    IMPORT_EVAL_SEEDS,
+    IMPORT_SFT_SEEDS,
+    IMPORT_TRAIN_SEEDS,
     PREFILE_EVAL_SEEDS,
     PREFILE_SFT_SEEDS,
     PREFILE_TRAIN_SEEDS,
@@ -18,6 +21,8 @@ from halo_gst.datasets import (
     cycle_prompt_rows,
     cycle_sft_row,
     difficulty_for,
+    import_prompt_rows,
+    import_sft_row,
     prefile_prompt_rows,
     prefile_sft_row,
     prompt_rows,
@@ -26,6 +31,7 @@ from halo_gst.datasets import (
     task_fingerprint,
 )
 from halo_gst.env import GstFilingEnvironment
+from halo_gst.import_env import GstImportEnvironment, generate_import_task
 from halo_gst.prefile_env import GstPrefileEnvironment, generate_prefile_task
 
 from halo.environments.episodes.episode_keys import REWARD_COMPONENTS_KEY
@@ -177,3 +183,39 @@ def test_prefile_eval_split_fixed():
         t = generate_prefile_task(seed)
         tasks.append({"seed": seed, "draft": t.draft, "wrong": sorted(map(list, t.wrong_cells))})
     assert rows_digest(tasks) == PREFILE_EVAL_TASK_DIGEST
+
+
+@pytest.mark.parametrize("seed", list(IMPORT_SFT_SEEDS)[:8])
+def test_import_sft_rows_replay_to_full_marks(seed):
+    row = import_sft_row(seed)
+    messages = row["messages"]
+    env = GstImportEnvironment(max_turns=12)
+    ids, _ = env.reset([messages[1]["content"]], [{"seed": row["seed"]}])
+    replies = iter(m for m in messages if m["role"] == "tool")
+    step = None
+    for m in messages[2:]:
+        if m["role"] != "assistant" or not m["tool_calls"]:
+            continue
+        (step,) = env.step(ids, [m["content"]], [{"tool_calls": m["tool_calls"]}])
+        got = [x.content for x in step.trajectory.messages if x.role == "tool"][-len(m["tool_calls"]) :]
+        assert got == [next(replies)["content"] for _ in m["tool_calls"]]
+    assert step.done
+    assert step.trajectory.info[REWARD_COMPONENTS_KEY][OBJECTIVE_REWARD_KEY] == 1.0
+    assert sorted(t["function"]["name"] for t in json.loads(row["tools"])) == sorted(env.registry.names())
+
+
+def test_import_splits_share_no_books_with_other_tiers():
+    train, ev = set(IMPORT_TRAIN_SEEDS), set(IMPORT_EVAL_SEEDS)
+    assert set(IMPORT_SFT_SEEDS) <= train and not train & ev
+    others = set(CYCLE_TRAIN_SEEDS) | set(CYCLE_EVAL_SEEDS) | set(PREFILE_TRAIN_SEEDS) | set(PREFILE_EVAL_SEEDS)
+    assert not (train | ev) & others
+
+
+IMPORT_EVAL_DIGEST = "fd3e0dc7d7a636b2464408506d6eeb51928fa28213b274533444ad55e4f517ee"
+IMPORT_EVAL_FILES_DIGEST = "42d2ec8de61050cd5baa7f89a5d69b7c470f39995269ebef27013c2758571587"
+
+
+def test_import_eval_split_fixed():
+    assert rows_digest(import_prompt_rows(IMPORT_EVAL_SEEDS)) == IMPORT_EVAL_DIGEST
+    files = [{"seed": s, "files": generate_import_task(s).files} for s in IMPORT_EVAL_SEEDS]
+    assert rows_digest(files) == IMPORT_EVAL_FILES_DIGEST

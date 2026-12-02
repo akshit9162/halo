@@ -36,7 +36,7 @@ def _session() -> Any:
     return None if trajectory is None else trajectory.info.get(_SESSION_KEY)
 
 
-def _tool_call(name: str, json_params: tuple[str, ...], **args: Any) -> str:
+def _tool_call(tool: str, json_params: tuple[str, ...], /, **args: Any) -> str:
     """Every tool of every tier: the active episode's session runs the call. Module-level (bound with
     ``functools.partial``), not a closure, so the environment pickles for Ray."""
     for key in json_params:
@@ -49,7 +49,7 @@ def _tool_call(name: str, json_params: tuple[str, ...], **args: Any) -> str:
     session = _session()
     if session is None:
         return json.dumps(_NO_SESSION)
-    return json.dumps(session.call(name, args))
+    return json.dumps(session.call(tool, args))
 
 
 def registry_from_specs(specs: list[dict[str, Any]]) -> NativeToolRegistry:

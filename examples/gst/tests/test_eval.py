@@ -15,6 +15,7 @@ from gst_env.generator import generate_task
 from gst_env.solver import solve
 from halo_gst.datasets import cycle_client_summary, difficulty_for
 from halo_gst.evaluate import evaluate, parse_seeds
+from halo_gst.import_env import generate_import_task, golden_return
 from halo_gst.prefile_env import generate_prefile_task, golden_corrections
 
 GST = Path(__file__).resolve().parents[1]
@@ -176,3 +177,16 @@ def test_eval_prefile_tier_with_golden_reviewer():
     lazy = {gstin: [{"name": "submit_review", "args": {"corrections": []}}] for gstin in logs}
     out = asyncio.run(evaluate(ReplayClient(lazy), model="lazy", seeds=seeds, runs=1, env="gst_prefile"))
     assert out["pass_rate"] == 0.0 and out["mean_reward"] == 0.0
+
+
+def test_eval_import_tier_with_golden_filer():
+    seeds = range(1_300_000, 1_300_004)
+    logs = {}
+    for seed in seeds:
+        task = generate_import_task(seed)
+        logs[task.books.gstin] = [
+            {"name": "list_files", "args": {}},
+            {"name": "submit_gstr3b", "args": {"gstr3b": golden_return(task)}},
+        ]
+    out = asyncio.run(evaluate(ReplayClient(logs), model="golden", seeds=seeds, runs=1, env="gst_import"))
+    assert out["pass_rate"] == 1.0 and out["env"] == "gst_import"

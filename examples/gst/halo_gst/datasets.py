@@ -16,6 +16,8 @@ from gst_env.tools import FilingSession
 
 from halo_gst.env import SYSTEM_PROMPT, build_registry, registry_from_specs
 from halo_gst.golden import golden_turns
+from halo_gst.import_env import TOOLS as IMPORT_TOOLS
+from halo_gst.import_env import ImportSession, filing_notes, generate_import_task, golden_return
 from halo_gst.prefile_env import TOOLS as PREFILE_TOOLS
 from halo_gst.prefile_env import PrefileSession, explain_mutation, generate_prefile_task, golden_corrections
 
@@ -30,6 +32,10 @@ CYCLE_EVAL_SEEDS = range(1_100_000, 1_100_200)
 PREFILE_TRAIN_SEEDS = range(20_000, 40_000)
 PREFILE_SFT_SEEDS = range(20_000, 22_000)
 PREFILE_EVAL_SEEDS = range(1_200_000, 1_200_200)
+# Filing from real-format exports: also built on the cycle task of the same seed, with books of its own.
+IMPORT_TRAIN_SEEDS = range(40_000, 60_000)
+IMPORT_SFT_SEEDS = range(40_000, 42_000)
+IMPORT_EVAL_SEEDS = range(1_300_000, 1_300_200)
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
 
@@ -213,6 +219,45 @@ def prefile_sft_row(seed: int) -> dict[str, Any]:
     return {
         "messages": messages,
         "tools": json.dumps(registry_from_specs(PREFILE_TOOLS).to_openai_tools()),
+        "seed": seed,
+        "task_id": task.task_id,
+    }
+
+
+def import_prompt_rows(seeds: Iterable[int]) -> list[dict[str, Any]]:
+    return [{"prompt": ImportSession(generate_import_task(seed)).instructions(), "seed": seed} for seed in seeds]
+
+
+_IMPORT_READS = (
+    ("gstr1.json", "GSTR-1 first, for 3.1(a), 3.1(c) and 3.2."),
+    ("purchases.csv", "The purchase register: ledgers, reverse charge and whether goods were received."),
+    ("gstr2b.json", "GSTR-2B, to match each supplier upload against the register."),
+    ("credit_ledger.json", "The opening credit balance, for the set-off."),
+    ("gstr3b_template.json", "The template to fill."),
+)
+
+
+def import_sft_row(seed: int) -> dict[str, Any]:
+    """The filer's episode on ``seed``: list and read every file, write the working, file the true return."""
+    task = generate_import_task(seed)
+    session = ImportSession(task)
+    messages = [_message("system", SYSTEM_PROMPT), _message("user", session.instructions())]
+    steps = [
+        ("list_files", "Which files did the client send?", {}),
+        *(("read_file", why, {"name": name}) for name, why in _IMPORT_READS),
+        ("submit_gstr3b", filing_notes(task), {"gstr3b": golden_return(task)}),
+    ]
+    for i, (name, why, args) in enumerate(steps):
+        call_id = f"call_{i}"
+        call = {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        messages.append(_message("assistant", why, tool_calls=[call]))
+        messages.append(_message("tool", json.dumps(session.call(name, args)), tool_call_id=call_id))
+    if not session.result["passed"]:
+        raise AssertionError(f"golden filing failed import seed {seed}: {session.result}")
+    messages.append(_message("assistant", f"Filed GSTR-3B for {task.books.gstin}."))
+    return {
+        "messages": messages,
+        "tools": json.dumps(registry_from_specs(IMPORT_TOOLS).to_openai_tools()),
         "seed": seed,
         "task_id": task.task_id,
     }
