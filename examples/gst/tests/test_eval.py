@@ -15,6 +15,7 @@ from gst_env.generator import generate_task
 from gst_env.solver import solve
 from halo_gst.datasets import cycle_client_summary, difficulty_for
 from halo_gst.evaluate import evaluate, parse_seeds
+from halo_gst.gstr1_env import generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import generate_import_task, golden_return
 from halo_gst.prefile_env import generate_prefile_task, golden_corrections
 
@@ -190,3 +191,19 @@ def test_eval_import_tier_with_golden_filer():
         ]
     out = asyncio.run(evaluate(ReplayClient(logs), model="golden", seeds=seeds, runs=1, env="gst_import"))
     assert out["pass_rate"] == 1.0 and out["env"] == "gst_import"
+
+
+def test_eval_gstr1_tier_with_golden_preparer():
+    seeds = range(1_400_000, 1_400_004)
+    logs, lazy = {}, {}
+    for seed in seeds:
+        task = generate_gstr1_task(seed)
+        logs[task.gstin] = [
+            {"name": "get_sales_register", "args": {}},
+            {"name": "submit_gstr1", "args": {"gstr1": golden_gstr1(task)}},
+        ]
+        lazy[task.gstin] = [{"name": "submit_gstr1", "args": {"gstr1": {"gstin": task.gstin}}}]
+    out = asyncio.run(evaluate(ReplayClient(logs), model="golden", seeds=seeds, runs=1, env="gst_gstr1"))
+    assert out["pass_rate"] == 1.0 and out["env"] == "gst_gstr1" and out["n"] == 4
+    out = asyncio.run(evaluate(ReplayClient(lazy), model="lazy", seeds=seeds, runs=1, env="gst_gstr1"))
+    assert out["pass_rate"] == 0.0 and out["mean_reward"] == 0.0

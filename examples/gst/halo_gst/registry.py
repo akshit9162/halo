@@ -3,6 +3,7 @@
 from halo.environments.registry import register_environment
 from halo_gst.cycle_env import CYCLE_ENVIRONMENT_TYPE, make_cycle_environment
 from halo_gst.env import ENVIRONMENT_TYPE, make_environment
+from halo_gst.gstr1_env import GSTR1_ENVIRONMENT_TYPE, make_gstr1_environment
 from halo_gst.import_env import IMPORT_ENVIRONMENT_TYPE, make_import_environment
 from halo_gst.prefile_env import PREFILE_ENVIRONMENT_TYPE, make_prefile_environment
 
@@ -11,6 +12,7 @@ TIERS = {
     CYCLE_ENVIRONMENT_TYPE: make_cycle_environment,
     PREFILE_ENVIRONMENT_TYPE: make_prefile_environment,
     IMPORT_ENVIRONMENT_TYPE: make_import_environment,
+    GSTR1_ENVIRONMENT_TYPE: make_gstr1_environment,
 }
 
 

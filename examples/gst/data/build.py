@@ -22,6 +22,9 @@ from halo_gst.datasets import (  # noqa: E402
     CYCLE_SFT_SEEDS,
     CYCLE_TRAIN_SEEDS,
     EVAL_SEEDS,
+    GSTR1_EVAL_SEEDS,
+    GSTR1_SFT_SEEDS,
+    GSTR1_TRAIN_SEEDS,
     IMPORT_EVAL_SEEDS,
     IMPORT_SFT_SEEDS,
     IMPORT_TRAIN_SEEDS,
@@ -32,6 +35,8 @@ from halo_gst.datasets import (  # noqa: E402
     TRAIN_SEEDS,
     cycle_prompt_rows,
     cycle_sft_row,
+    gstr1_prompt_rows,
+    gstr1_sft_row,
     import_prompt_rows,
     import_sft_row,
     prefile_prompt_rows,
@@ -56,6 +61,9 @@ SPLITS = {
     "import-train": lambda: import_prompt_rows(IMPORT_TRAIN_SEEDS),
     "import-sft": lambda: [import_sft_row(s) for s in IMPORT_SFT_SEEDS],
     "import-eval": lambda: import_prompt_rows(IMPORT_EVAL_SEEDS),
+    "gstr1-train": lambda: gstr1_prompt_rows(GSTR1_TRAIN_SEEDS),
+    "gstr1-sft": lambda: [gstr1_sft_row(s) for s in GSTR1_SFT_SEEDS],
+    "gstr1-eval": lambda: gstr1_prompt_rows(GSTR1_EVAL_SEEDS),
 }
 
 

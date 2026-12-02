@@ -16,6 +16,8 @@ from gst_env.tools import FilingSession
 
 from halo_gst.env import SYSTEM_PROMPT, build_registry, registry_from_specs
 from halo_gst.golden import golden_turns
+from halo_gst.gstr1_env import TOOLS as GSTR1_TOOLS
+from halo_gst.gstr1_env import Gstr1Session, generate_gstr1_task, golden_gstr1, gstr1_notes
 from halo_gst.import_env import TOOLS as IMPORT_TOOLS
 from halo_gst.import_env import ImportSession, filing_notes, generate_import_task, golden_return
 from halo_gst.prefile_env import TOOLS as PREFILE_TOOLS
@@ -36,6 +38,9 @@ PREFILE_EVAL_SEEDS = range(1_200_000, 1_200_200)
 IMPORT_TRAIN_SEEDS = range(40_000, 60_000)
 IMPORT_SFT_SEEDS = range(40_000, 42_000)
 IMPORT_EVAL_SEEDS = range(1_300_000, 1_300_200)
+GSTR1_TRAIN_SEEDS = range(60_000, 80_000)
+GSTR1_SFT_SEEDS = range(60_000, 62_000)
+GSTR1_EVAL_SEEDS = range(1_400_000, 1_400_200)
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
 
@@ -258,6 +263,35 @@ def import_sft_row(seed: int) -> dict[str, Any]:
     return {
         "messages": messages,
         "tools": json.dumps(registry_from_specs(IMPORT_TOOLS).to_openai_tools()),
+        "seed": seed,
+        "task_id": task.task_id,
+    }
+
+
+def gstr1_prompt_rows(seeds: Iterable[int]) -> list[dict[str, Any]]:
+    return [{"prompt": Gstr1Session(generate_gstr1_task(seed)).instructions(), "seed": seed} for seed in seeds]
+
+
+def gstr1_sft_row(seed: int) -> dict[str, Any]:
+    """The preparer's episode on ``seed``: read the register, write the working, file the true GSTR-1."""
+    task = generate_gstr1_task(seed)
+    session = Gstr1Session(task)
+    messages = [_message("system", SYSTEM_PROMPT), _message("user", session.instructions())]
+    steps = [
+        ("get_sales_register", "The sales register first: every invoice, credit note and cancellation.", {}),
+        ("submit_gstr1", gstr1_notes(task), {"gstr1": golden_gstr1(task)}),
+    ]
+    for i, (name, why, args) in enumerate(steps):
+        call_id = f"call_{i}"
+        call = {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        messages.append(_message("assistant", why, tool_calls=[call]))
+        messages.append(_message("tool", json.dumps(session.call(name, args)), tool_call_id=call_id))
+    if not session.result["passed"]:
+        raise AssertionError(f"golden GSTR-1 failed seed {seed}: {session.result}")
+    messages.append(_message("assistant", f"Filed GSTR-1 for {task.gstin}."))
+    return {
+        "messages": messages,
+        "tools": json.dumps(registry_from_specs(GSTR1_TOOLS).to_openai_tools()),
         "seed": seed,
         "task_id": task.task_id,
     }

@@ -10,6 +10,9 @@ from halo_gst.datasets import (
     CYCLE_SFT_SEEDS,
     CYCLE_TRAIN_SEEDS,
     EVAL_SEEDS,
+    GSTR1_EVAL_SEEDS,
+    GSTR1_SFT_SEEDS,
+    GSTR1_TRAIN_SEEDS,
     IMPORT_EVAL_SEEDS,
     IMPORT_SFT_SEEDS,
     IMPORT_TRAIN_SEEDS,
@@ -21,6 +24,8 @@ from halo_gst.datasets import (
     cycle_prompt_rows,
     cycle_sft_row,
     difficulty_for,
+    gstr1_prompt_rows,
+    gstr1_sft_row,
     import_prompt_rows,
     import_sft_row,
     prefile_prompt_rows,
@@ -31,6 +36,7 @@ from halo_gst.datasets import (
     task_fingerprint,
 )
 from halo_gst.env import GstFilingEnvironment
+from halo_gst.gstr1_env import GstGstr1Environment, generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import GstImportEnvironment, generate_import_task
 from halo_gst.prefile_env import GstPrefileEnvironment, generate_prefile_task
 
@@ -219,3 +225,41 @@ def test_import_eval_split_fixed():
     assert rows_digest(import_prompt_rows(IMPORT_EVAL_SEEDS)) == IMPORT_EVAL_DIGEST
     files = [{"seed": s, "files": generate_import_task(s).files} for s in IMPORT_EVAL_SEEDS]
     assert rows_digest(files) == IMPORT_EVAL_FILES_DIGEST
+
+
+@pytest.mark.parametrize("seed", list(GSTR1_SFT_SEEDS)[:8])
+def test_gstr1_sft_rows_replay_to_full_marks(seed):
+    row = gstr1_sft_row(seed)
+    messages = row["messages"]
+    env = GstGstr1Environment(max_turns=8)
+    ids, _ = env.reset([messages[1]["content"]], [{"seed": row["seed"]}])
+    replies = iter(m for m in messages if m["role"] == "tool")
+    step = None
+    for m in messages[2:]:
+        if m["role"] != "assistant" or not m["tool_calls"]:
+            continue
+        (step,) = env.step(ids, [m["content"]], [{"tool_calls": m["tool_calls"]}])
+        got = [x.content for x in step.trajectory.messages if x.role == "tool"][-len(m["tool_calls"]) :]
+        assert got == [next(replies)["content"] for _ in m["tool_calls"]]
+    assert step.done
+    assert step.trajectory.info[REWARD_COMPONENTS_KEY][OBJECTIVE_REWARD_KEY] == 1.0
+    assert sorted(t["function"]["name"] for t in json.loads(row["tools"])) == sorted(env.registry.names())
+    assert "Working:" in messages[-3]["content"]
+
+
+def test_gstr1_splits_share_no_seeds_with_other_tiers():
+    train, ev = set(GSTR1_TRAIN_SEEDS), set(GSTR1_EVAL_SEEDS)
+    assert set(GSTR1_SFT_SEEDS) <= train and not train & ev
+    others = (set(CYCLE_TRAIN_SEEDS) | set(CYCLE_EVAL_SEEDS) | set(PREFILE_TRAIN_SEEDS) | set(PREFILE_EVAL_SEEDS)
+              | set(IMPORT_TRAIN_SEEDS) | set(IMPORT_EVAL_SEEDS))
+    assert not (train | ev) & others
+
+
+GSTR1_EVAL_DIGEST = "9f604ef5b231d48a8ac08b16cc820659f1f70149ec7bc8179ed61828894cce03"
+GSTR1_EVAL_TASK_DIGEST = "c1815450770f717e13214065174eb518c2b7e2f3b0d3f103d9ff663b75ddbf20"
+
+
+def test_gstr1_eval_split_fixed():
+    assert rows_digest(gstr1_prompt_rows(GSTR1_EVAL_SEEDS)) == GSTR1_EVAL_DIGEST
+    tasks = [{"seed": s, "gstr1": golden_gstr1(generate_gstr1_task(s))} for s in GSTR1_EVAL_SEEDS]
+    assert rows_digest(tasks) == GSTR1_EVAL_TASK_DIGEST
