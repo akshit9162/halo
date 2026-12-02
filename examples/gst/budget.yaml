@@ -1,0 +1,10 @@
+# Competition credits the launchers may spend: a run starts only if GPUs x rate x hard timeout fits what is left,
+# less a 5% margin (halo_gst/budget.py). Rates sit at or above the platform's list price so an estimate can only
+# over-count. A platform missing here cannot run anything. The spend ledger lives outside the repo.
+platforms:
+  modal:
+    credit_usd: 0   # set to 200 only once the redeemed credit shows on modal.com (code arrives by email, Dec 3)
+    rates_usd_per_hour: {H100: 4.00, H200: 4.60, B200: 6.30, CPU: 0.20}
+  # huggingface: added once the 150 credits show on the billing page (Jobs also need a plan we do not buy)
+  # brev: added once redeemed (opens Dec 3)
+  # baseten / nebius: added once redeemed and what they pay for is confirmed

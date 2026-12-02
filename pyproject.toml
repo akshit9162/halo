@@ -178,6 +178,8 @@ ignore = [
 "tests/**" = ["E402", "T20", "E741", "B007", "B023", "SIM117"]
 # Scripts are CLIs — prints are the interface.
 "scripts/**" = ["T20"]
+# Modal launcher: each function imports what its own container image holds, and the CLI prints progress.
+"examples/gst/modal_app.py" = ["T20", "PLC0415"]
 # Build-time image checks: printing each result is their interface.
 "docker/**/verify_*.py" = ["T20"]
 # Build-time config-parity gate + its fixture generator: printed results are the interface.
