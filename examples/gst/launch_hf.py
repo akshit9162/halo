@@ -25,13 +25,16 @@ def main() -> None:
     sft.add_argument("recipe", help="recipe path relative to the repo root")
     sft.add_argument("--out-repo", required=True, help="private model repo the adapter is uploaded to")
     sft.add_argument("--hours", type=float, default=5.0, help="hard timeout; the worst case reserved")
+    sft.add_argument("--max-steps", type=int, help="stop after this many optimizer steps (smoke run)")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
     budget = Budget(HERE / "budget.yaml", LEDGER)
     api = HfApi()
     revision = sync_code(api, str(HERE.parents[1]), args.out_repo.split("/", 1)[0])
-    job = sft_job(args.recipe, code_revision=revision, out_repo=args.out_repo, hours=args.hours)
+    job = sft_job(
+        args.recipe, code_revision=revision, out_repo=args.out_repo, hours=args.hours, max_steps=args.max_steps
+    )
     job["secrets"] = {"HF_TOKEN": get_token()}
     launch(api, budget, f"sft {args.recipe}", job, gpu="H200", gpus=1)
     logging.info(f"done; adapter in {args.out_repo}; HF credit left: ${budget.remaining(PLATFORM):.2f}")

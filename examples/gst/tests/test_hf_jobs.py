@@ -113,3 +113,9 @@ def test_connection_resets_are_retried_then_raised():
     assert with_retries(flaky, waits=(0, 0, 0)) == "ok" and len(calls) == 3
     with pytest.raises(httpx.ConnectError):
         with_retries(lambda: (_ for _ in ()).throw(httpx.ConnectError("reset")), waits=(0, 0))
+
+
+def test_smoke_run_caps_steps():
+    job = sft_job("r.yaml", code_revision="x", out_repo="me/o", hours=0.5, max_steps=5)
+    assert "--max_steps=5" in job["command"][-1] and job["timeout"] == "0.5h"
+    assert "--max_steps" not in sft_job("r.yaml", code_revision="x", out_repo="me/o", hours=5)["command"][-1]

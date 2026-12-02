@@ -42,7 +42,9 @@ def _owner(out_repo: str) -> str:
     return out_repo.split("/", 1)[0]
 
 
-def sft_job(recipe: str, *, code_revision: str, out_repo: str, hours: float, gpu: str = "H200") -> dict[str, Any]:
+def sft_job(
+    recipe: str, *, code_revision: str, out_repo: str, hours: float, gpu: str = "H200", max_steps: int | None = None
+) -> dict[str, Any]:
     """The run_job arguments for one SFT run of ``recipe`` that uploads its output to the private ``out_repo``."""
     script = "\n".join(
         [
@@ -50,7 +52,8 @@ def sft_job(recipe: str, *, code_revision: str, out_repo: str, hours: float, gpu
             f"mkdir -p /workspace && cp -r {CODE_MOUNT}/. /workspace/ && cd /workspace",
             "export PYTHONPATH=/workspace:/workspace/examples/gst PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
             "nvidia-smi --query-gpu=name,memory.total --format=csv",
-            f"python scripts/training/sft.py {recipe} --report_to=none --output_dir=/workspace/out",
+            f"python scripts/training/sft.py {recipe} --report_to=none --output_dir=/workspace/out"
+            + (f" --max_steps={max_steps}" if max_steps else ""),
             f"hf upload {out_repo} /workspace/out . --private --commit-message 'SFT: {recipe}'",
         ]
     )
