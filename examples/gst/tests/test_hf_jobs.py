@@ -1,6 +1,7 @@
 """Hugging Face Jobs launcher: each job is built from one recipe, mounts this checkout's code at a pinned revision,
 reserves its worst case against the HF credit before it starts and settles from the job's own clock."""
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -145,7 +146,7 @@ def test_eval_jobs_share_a_network_and_a_key():
     )  # fmt: skip
     assert server["network_group"] == client["network_group"] == "gst-eval-1"
     assert server["network_aliases"] == ["rollout"] and server["image"] == VLLM_IMAGE and server["flavor"] == "h200"
-    assert client["image"] == HALO_IMAGE and client["flavor"] == "cpu-upgrade"
+    assert client["image"] == HALO_IMAGE and client["flavor"] == "a100-large"  # HF places no CPU flavor beside an H200
     assert server["timeout"] == client["timeout"] == "1.5h"
     s, c = server["command"][-1], client["command"][-1]
     assert "vllm serve Qwen/Qwen3-4B-Instruct-2507" in s and "--tool-call-parser hermes" in s
@@ -191,7 +192,7 @@ def _pair_budget(tmp_path):
     cfg = tmp_path / "budget.yaml"
     cfg.write_text(
         yaml.safe_dump(
-            {"platforms": {"huggingface": {"credit_usd": 150, "rates_usd_per_hour": {"H200": 5.0, "CPU": 0.03}}}}
+            {"platforms": {"huggingface": {"credit_usd": 150, "rates_usd_per_hour": {"H200": 5.0, "A100": 2.5}}}}
         )
     )
     return Budget(cfg, tmp_path / "ledger.jsonl")
@@ -212,14 +213,42 @@ def test_pair_stops_the_server_when_the_client_ends_and_settles_both(tmp_path, s
         api_key="k",
         result_name="r",
     )
-    run = lambda: launch_pair(api, budget, "eval", server, client, poll_secs=0)  # noqa: E731
+    run = lambda: launch_pair(api, budget, "eval", server, client, client_gpu="A100", poll_secs=0)  # noqa: E731
     if stage == "COMPLETED":
         run()
     else:
         with pytest.raises(RuntimeError, match="boom"):
             run()
     assert api.cancelled == ["job1"]
-    assert budget.spent("huggingface") == pytest.approx(0.5 * 5.0 + 0.5 * 0.03, abs=0.01)  # costs are kept to the cent
+    assert budget.spent("huggingface") == pytest.approx(0.5 * 5.0 + 0.5 * 2.5, abs=0.01)  # costs are kept to the cent
+
+
+class _RefusedClientApi(_PairApi):
+    """HF refuses the client job; the server, cancelled while scheduling, reports no duration."""
+
+    def run_job(self, **spec):
+        if self.started:
+            raise RuntimeError("Flavor 'a100-large' is not available where network group 'g' already runs")
+        return super().run_job(**spec)
+
+    def inspect_job(self, job_id):
+        created = datetime.now(UTC) - timedelta(minutes=6)
+        return SimpleNamespace(
+            status=SimpleNamespace(stage="CANCELED", message=None), durations=None, created_at=created
+        )
+
+
+def test_refused_client_cancels_the_server_and_books_only_the_time_it_existed(tmp_path):
+    api, budget = _RefusedClientApi(), _pair_budget(tmp_path)
+    server, client = eval_jobs(
+        model="Qwen/Qwen3-4B-Instruct-2507", adapter=None, envs=("gst_filing",), runs=1,
+        code_revision="a", owner="me", hours=3, group="g", api_key="k", result_name="r",
+    )  # fmt: skip
+    with pytest.raises(RuntimeError, match="not available"):
+        launch_pair(api, budget, "eval", server, client, client_gpu="A100", poll_secs=0)
+    assert api.cancelled == ["job1"]
+    assert budget.spent("huggingface") == pytest.approx(0.1 * 5.0, abs=0.02)  # six minutes of H200, no client
+    assert budget.remaining("huggingface") == pytest.approx(150 - 0.5, abs=0.02)  # no reservation left held
 
 
 GRPO_RECIPE = HERE / "recipes" / "qwen3-4b-grpo.yaml"

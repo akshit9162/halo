@@ -6,6 +6,7 @@ revision, so the run is reproducible from that commit."""
 import logging
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -24,7 +25,7 @@ CODE_REPO_NAME = "halo-gst-code"
 CODE_MOUNT = "/code"
 CODE_PATTERNS = ["halo/**", "scripts/**", "examples/gst/**"]
 CODE_IGNORE = ["**/__pycache__/**", "**/*.pyc", "**/.pytest_cache/**"]
-FLAVORS = {"H200": "h200", "CPU": "cpu-upgrade"}
+FLAVORS = {"H200": "h200", "A100": "a100-large", "CPU": "cpu-upgrade"}
 SERVER_ALIAS = "rollout"
 ADAPTER_NAME = "gst"
 TERMINAL = {"COMPLETED", "CANCELED", "ERROR", "DELETED"}
@@ -133,7 +134,7 @@ def eval_jobs(
     client = {
         **common,
         "image": HALO_IMAGE,
-        "flavor": FLAVORS["CPU"],
+        "flavor": FLAVORS["A100"],  # HF places no CPU flavor in an H200's network group
         "command": ["bash", "-c", "\n".join(["set -euo pipefail", *_CODE_SETUP, *client_lines])],
         "secrets": {"OPENAI_API_KEY": api_key, "HF_TOKEN": None},
         "volumes": [_code_volume(owner, code_revision)],
@@ -264,7 +265,7 @@ def launch_pair(
     server: dict[str, Any],
     client: dict[str, Any],
     *,
-    client_gpu: str = "CPU",
+    client_gpu: str = "A100",
     poll_secs: float = 60,
 ) -> Any:
     """Run ``client`` against ``server``: both reserved first, the server cancelled once the client ends (whatever
@@ -278,7 +279,11 @@ def launch_pair(
     server_job = with_retries(lambda: api.run_job(**server))
     logger.info("server job %s started: %s", server_job.id, server_job.url)
     try:
-        client_job = with_retries(lambda: api.run_job(**client))
+        try:
+            client_job = with_retries(lambda: api.run_job(**client))
+        except Exception:
+            budget.settle(client_run, actual_hours=0)  # never started
+            raise
         logger.info("client job %s started: %s", client_job.id, client_job.url)
         info = _wait(api, client_job.id, poll_secs)
         _settle(budget, client_run, info)
@@ -300,7 +305,12 @@ def _wait(api: Any, job_id: str, poll_secs: float) -> Any:
 
 def _settle(budget: Budget, run: dict[str, Any], info: Any) -> None:
     durations = getattr(info, "durations", None)
-    hours = durations.total_secs / 3600 if durations and durations.total_secs else run["timeout_hours"]
+    if durations and durations.total_secs:
+        hours = durations.total_secs / 3600
+    elif created := getattr(info, "created_at", None):  # a job cancelled before it ran reports no duration
+        hours = min(run["timeout_hours"], (datetime.now(UTC) - created).total_seconds() / 3600)
+    else:
+        hours = run["timeout_hours"]
     budget.settle(run, actual_hours=hours)
     logger.info(
         "%s: %s after %.1f min; HF credit left: $%.2f",

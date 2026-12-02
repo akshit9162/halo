@@ -101,7 +101,7 @@ def main() -> None:
         code_revision=revision, owner=HUB_USER, hours=args.hours, group=f"gst-eval-{secrets.token_hex(4)}",
         api_key=secrets.token_urlsafe(24), result_name=args.name,
     )  # fmt: skip
-    launch_pair(api, budget, f"eval {args.name}", _fill_token(server), _fill_token(client))
+    launch_pair(api, budget, f"eval {args.name}", _fill_token(server), _fill_token(client), client_gpu="A100")
     args.out.mkdir(parents=True, exist_ok=True)
     for env in envs:
         path = with_retries(
