@@ -16,6 +16,9 @@ from halo_gst.datasets import (
     IMPORT_EVAL_SEEDS,
     IMPORT_SFT_SEEDS,
     IMPORT_TRAIN_SEEDS,
+    LAW_EVAL_SEEDS,
+    LAW_SFT_SEEDS,
+    LAW_TRAIN_SEEDS,
     PREFILE_EVAL_SEEDS,
     PREFILE_SFT_SEEDS,
     PREFILE_TRAIN_SEEDS,
@@ -31,6 +34,8 @@ from halo_gst.datasets import (
     gstr1_sft_row,
     import_prompt_rows,
     import_sft_row,
+    law_prompt_rows,
+    law_sft_row,
     prefile_prompt_rows,
     prefile_sft_row,
     prompt_rows,
@@ -43,6 +48,7 @@ from halo_gst.datasets import (
 from halo_gst.env import GstFilingEnvironment
 from halo_gst.gstr1_env import GstGstr1Environment, generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import GstImportEnvironment, generate_import_task
+from halo_gst.law_env import GstLawEnvironment, generate_law_task
 from halo_gst.prefile_env import GstPrefileEnvironment, generate_prefile_task
 from halo_gst.recon_env import GstReconEnvironment, generate_recon_task, golden_reconciliation
 
@@ -322,3 +328,40 @@ def test_recon_eval_split_fixed():
         for s in RECON_EVAL_SEEDS
     ]
     assert rows_digest(tasks) == RECON_EVAL_TASK_DIGEST
+
+
+@pytest.mark.parametrize("seed", list(LAW_SFT_SEEDS)[:8])
+def test_law_sft_rows_replay_to_full_marks(seed):
+    row = law_sft_row(seed)
+    messages = row["messages"]
+    env = GstLawEnvironment(max_turns=8)
+    ids, _ = env.reset([messages[1]["content"]], [{"seed": row["seed"]}])
+    replies = iter(m for m in messages if m["role"] == "tool")
+    step = None
+    for m in messages[2:]:
+        if m["role"] != "assistant" or not m["tool_calls"]:
+            continue
+        (step,) = env.step(ids, [m["content"]], [{"tool_calls": m["tool_calls"]}])
+        got = [x.content for x in step.trajectory.messages if x.role == "tool"][-len(m["tool_calls"]) :]
+        assert got == [next(replies)["content"] for _ in m["tool_calls"]]
+    assert step.done
+    assert step.trajectory.info[REWARD_COMPONENTS_KEY][OBJECTIVE_REWARD_KEY] == 1.0
+    assert sorted(t["function"]["name"] for t in json.loads(row["tools"])) == sorted(env.registry.names())
+
+
+def test_law_splits_are_disjoint():
+    train, ev = set(LAW_TRAIN_SEEDS), set(LAW_EVAL_SEEDS)
+    assert set(LAW_SFT_SEEDS) <= train and not train & ev
+
+
+LAW_EVAL_DIGEST = "0d73cadc92fad5b7c2ea62c7bff94c0df4d1018d34e64829a84d7073a1a6c1e0"
+LAW_EVAL_TASK_DIGEST = "64d7aa3bbbcc6306c8742f6cd588606d93a7d57d58eb3446676303b10ac162ba"
+
+
+def test_law_eval_split_fixed():
+    assert rows_digest(law_prompt_rows(LAW_EVAL_SEEDS)) == LAW_EVAL_DIGEST
+    tasks = [
+        {"seed": s, "answer": generate_law_task(s).answer, "citations": generate_law_task(s).citations}
+        for s in LAW_EVAL_SEEDS
+    ]
+    assert rows_digest(tasks) == LAW_EVAL_TASK_DIGEST

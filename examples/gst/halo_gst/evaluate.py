@@ -12,6 +12,7 @@ from halo_gst.datasets import (
     cycle_prompt_rows,
     gstr1_prompt_rows,
     import_prompt_rows,
+    law_prompt_rows,
     prefile_prompt_rows,
     prompt_rows,
     recon_prompt_rows,
@@ -19,6 +20,7 @@ from halo_gst.datasets import (
 from halo_gst.env import GstFilingEnvironment
 from halo_gst.gstr1_env import GstGstr1Environment
 from halo_gst.import_env import GstImportEnvironment
+from halo_gst.law_env import GstLawEnvironment
 from halo_gst.prefile_env import GstPrefileEnvironment
 from halo_gst.recon_env import GstReconEnvironment
 
@@ -51,7 +53,7 @@ def _rate(passed: int, n: int) -> dict[str, Any]:
     return {"pass_rate": passed / n if n else 0.0, "pass_ci95": [lo, hi], "n": n}
 
 
-ENVIRONMENTS = ("gst_filing", "gst_cycle", "gst_prefile", "gst_import", "gst_gstr1", "gst_recon")
+ENVIRONMENTS = ("gst_filing", "gst_cycle", "gst_prefile", "gst_import", "gst_gstr1", "gst_recon", "gst_law_qa")
 DEFAULT_SEEDS = {
     "gst_filing": "1000000:1000300",
     "gst_cycle": "1100000:1100200",
@@ -59,6 +61,7 @@ DEFAULT_SEEDS = {
     "gst_import": "1300000:1300200",
     "gst_gstr1": "1400000:1400200",
     "gst_recon": "1500000:1500200",
+    "gst_law_qa": "1600000:1600200",
 }
 METRICS = {
     "gst_filing": METRIC,
@@ -67,6 +70,7 @@ METRICS = {
     "gst_import": "GSTR-3B pass rate from portal JSON and Tally exports (every checked cell exact, Rs 1 tolerance)",
     "gst_gstr1": "GSTR-1 pass rate from the sales register (every table cell exact, Rs 1 tolerance, counts exact)",
     "gst_recon": "GSTR-2B reconciliation pass rate (every document status and IMS action, missing list and credit at risk)",
+    "gst_law_qa": "GST law answer rate with the deciding provision cited (CGST/IGST Acts, CGST Rules, current text)",
 }
 
 
@@ -116,6 +120,12 @@ def _batches(env: str, seeds: range | list[int], max_turns: int | None) -> list[
             for r in recon_prompt_rows(seeds)
         ]
         return [(GstReconEnvironment(**turns), examples)]
+    if env == "gst_law_qa":
+        examples = [
+            {"prompt": r["prompt"], "context": {"seed": r["seed"]}, "group": "law", "id": r["seed"]}
+            for r in law_prompt_rows(seeds)
+        ]
+        return [(GstLawEnvironment(**turns), examples)]
     raise ValueError(f"env must be one of {ENVIRONMENTS}, got {env!r}")
 
 

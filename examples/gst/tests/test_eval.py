@@ -17,6 +17,7 @@ from halo_gst.datasets import cycle_client_summary, difficulty_for
 from halo_gst.evaluate import evaluate, parse_seeds
 from halo_gst.gstr1_env import generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import generate_import_task, golden_return
+from halo_gst.law_env import generate_law_task, law_row
 from halo_gst.prefile_env import generate_prefile_task, golden_corrections
 from halo_gst.recon_env import generate_recon_task, golden_reconciliation
 
@@ -120,15 +121,15 @@ def test_eval_runs_without_network_extras(path):
 class ReplayClient:
     """Replays a scripted episode per client turn by turn: the n-th request gets the n-th call."""
 
-    def __init__(self, logs):
-        self.logs = logs  # client GSTIN -> [{"name", "args"}]
+    def __init__(self, logs, key=lambda prompt: re.search(r"client (\S+) \(", prompt).group(1)):
+        self.logs = logs  # key of the user prompt (the client GSTIN by default) -> [{"name", "args"}]
+        self.key = key
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     async def _create(self, **request):
         user = next(m for m in request["messages"] if m["role"] == "user")
-        gstin = re.search(r"client (\S+) \(", user["content"]).group(1)
         n = sum(1 for m in request["messages"] if m["role"] == "assistant")
-        entry = self.logs[gstin][n]
+        entry = self.logs[self.key(user["content"])][n]
         call = {
             "id": f"c{n}",
             "type": "function",
@@ -228,3 +229,16 @@ def test_eval_recon_tier_with_golden_reviewer():
     assert out["pass_rate"] == 1.0 and out["env"] == "gst_recon" and out["n"] == 4
     out = asyncio.run(evaluate(ReplayClient(lazy), model="lazy", seeds=seeds, runs=1, env="gst_recon"))
     assert out["pass_rate"] < 1.0
+
+
+def test_eval_law_tier_with_golden_answerer():
+    seeds = range(1_600_000, 1_600_004)
+    logs = {}
+    for seed in seeds:
+        task = generate_law_task(seed)
+        logs[law_row(seed)["prompt"]] = [
+            {"name": "submit_answer", "args": {"answer": task.answer, "citations": task.citations[:1]}}
+        ]
+    client = ReplayClient(logs, key=lambda prompt: prompt)
+    out = asyncio.run(evaluate(client, model="golden", seeds=seeds, runs=1, env="gst_law_qa"))
+    assert out["pass_rate"] == 1.0 and out["env"] == "gst_law_qa" and out["n"] == 4

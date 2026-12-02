@@ -31,7 +31,20 @@ def test_union_has_every_tier_tool_once_and_shared_names_agree():
     specs = union_tool_specs()
     names = [s["name"] for s in specs]
     assert len(names) == len(set(names))
-    assert {"submit_gstr1", "submit_reconciliation", "submit_review", "submit_gstr3b", "read_file"} <= set(names)
+    assert {
+        "submit_gstr1",
+        "submit_reconciliation",
+        "submit_review",
+        "submit_gstr3b",
+        "read_file",
+        "submit_answer",
+    } <= set(names)
+
+
+def test_union_holds_every_tiers_own_tools():
+    union = {s["name"] for s in union_tool_specs()}
+    for name, cls in TIERS.items():
+        assert set(cls().registry.names()) <= union, name
 
 
 def test_registered_and_tools_cover_every_tier():
@@ -93,7 +106,7 @@ def test_mixed_rows_are_balanced_deterministic_and_use_each_tiers_own_seeds(spli
         assert r["seed"] in (train if split == "train" else ev)
 
 
-MIXED_EVAL_DIGEST = "2976da47c8d564315e4ca6fbf13e39bbd707dfe0657aa366571238138c393913"
+MIXED_EVAL_DIGEST = "3d7615581f80bcc4d30f935f131d8e6d815e460f7e3219d6ed9fe5d7b5bb0ab1"
 
 
 def test_mixed_eval_split_fixed():

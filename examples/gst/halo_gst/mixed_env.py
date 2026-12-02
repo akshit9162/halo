@@ -19,6 +19,8 @@ from halo_gst.gstr1_env import GSTR1_ENVIRONMENT_TYPE, GstGstr1Environment
 from halo_gst.gstr1_env import TOOLS as GSTR1_TOOLS
 from halo_gst.import_env import IMPORT_ENVIRONMENT_TYPE, GstImportEnvironment
 from halo_gst.import_env import TOOLS as IMPORT_TOOLS
+from halo_gst.law_env import LAW_ENVIRONMENT_TYPE, GstLawEnvironment
+from halo_gst.law_env import TOOLS as LAW_TOOLS
 from halo_gst.prefile_env import PREFILE_ENVIRONMENT_TYPE, GstPrefileEnvironment
 from halo_gst.prefile_env import TOOLS as PREFILE_TOOLS
 from halo_gst.recon_env import RECON_ENVIRONMENT_TYPE, GstReconEnvironment
@@ -32,6 +34,7 @@ TIERS: dict[str, type[GstEnvironment]] = {
     IMPORT_ENVIRONMENT_TYPE: GstImportEnvironment,
     GSTR1_ENVIRONMENT_TYPE: GstGstr1Environment,
     RECON_ENVIRONMENT_TYPE: GstReconEnvironment,
+    LAW_ENVIRONMENT_TYPE: GstLawEnvironment,
 }
 
 
@@ -47,6 +50,7 @@ def union_tool_specs() -> list[dict[str, Any]]:
         *IMPORT_TOOLS,
         *GSTR1_TOOLS,
         *RECON_TOOLS,
+        *LAW_TOOLS,
     ):
         first = out.setdefault(spec["name"], spec)
         if first is not spec and first["input_schema"].get("properties") != spec["input_schema"].get("properties"):

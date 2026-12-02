@@ -28,6 +28,8 @@ from halo_gst.import_env import (
     golden_return,
 )
 from halo_gst.import_env import TOOLS as IMPORT_TOOLS
+from halo_gst.law_env import LAW_ENVIRONMENT_TYPE, LawSession, generate_law_task
+from halo_gst.law_env import TOOLS as LAW_TOOLS
 from halo_gst.prefile_env import (
     PREFILE_ENVIRONMENT_TYPE,
     PrefileSession,
@@ -67,6 +69,10 @@ GSTR1_EVAL_SEEDS = range(1_400_000, 1_400_200)
 RECON_TRAIN_SEEDS = range(80_000, 100_000)
 RECON_SFT_SEEDS = range(80_000, 82_000)
 RECON_EVAL_SEEDS = range(1_500_000, 1_500_200)
+# GST law questions: templated scenarios with their own generator.
+LAW_TRAIN_SEEDS = range(100_000, 120_000)
+LAW_SFT_SEEDS = range(100_000, 102_000)
+LAW_EVAL_SEEDS = range(1_600_000, 1_600_200)
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
 
@@ -353,6 +359,36 @@ def recon_sft_row(seed: int) -> dict[str, Any]:
     }
 
 
+def law_prompt_rows(seeds: Iterable[int]) -> list[dict[str, Any]]:
+    return [{"prompt": LawSession(generate_law_task(seed)).instructions(), "seed": seed} for seed in seeds]
+
+
+def law_sft_row(seed: int) -> dict[str, Any]:
+    """The answerer's episode on ``seed``: search, read the deciding provision, state the rule and answer with it."""
+    task = generate_law_task(seed)
+    session = LawSession(task)
+    messages = [_message("system", SYSTEM_PROMPT), _message("user", session.instructions())]
+    steps = [
+        ("search_gst_law", "Find the provision that decides this.", {"query": task.search_query}),
+        ("read_provision", "Read it in full.", {"provision": task.citations[0]}),
+        ("submit_answer", task.explanation, {"answer": task.answer, "citations": task.citations[:1]}),
+    ]
+    for i, (name, why, args) in enumerate(steps):
+        call_id = f"call_{i}"
+        call = {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        messages.append(_message("assistant", why, tool_calls=[call]))
+        messages.append(_message("tool", json.dumps(session.call(name, args)), tool_call_id=call_id))
+    if not session.result["passed"]:
+        raise AssertionError(f"golden answer failed law seed {seed}: {session.result}")
+    messages.append(_message("assistant", f"Answer: {task.answer} ({task.citations[0]})."))
+    return {
+        "messages": messages,
+        "tools": json.dumps(registry_from_specs(LAW_TOOLS).to_openai_tools()),
+        "seed": seed,
+        "task_id": task.task_id,
+    }
+
+
 # Each tier's train seeds, eval seeds and prompt rows, for the mixed tier's rows.
 TIER_ROWS: dict[str, tuple[Sequence[int], Sequence[int], Callable[[Iterable[int]], list[dict[str, Any]]]]] = {
     ENVIRONMENT_TYPE: (TRAIN_SEEDS, EVAL_SEEDS, prompt_rows),
@@ -361,6 +397,7 @@ TIER_ROWS: dict[str, tuple[Sequence[int], Sequence[int], Callable[[Iterable[int]
     IMPORT_ENVIRONMENT_TYPE: (IMPORT_TRAIN_SEEDS, IMPORT_EVAL_SEEDS, import_prompt_rows),
     GSTR1_ENVIRONMENT_TYPE: (GSTR1_TRAIN_SEEDS, GSTR1_EVAL_SEEDS, gstr1_prompt_rows),
     RECON_ENVIRONMENT_TYPE: (RECON_TRAIN_SEEDS, RECON_EVAL_SEEDS, recon_prompt_rows),
+    LAW_ENVIRONMENT_TYPE: (LAW_TRAIN_SEEDS, LAW_EVAL_SEEDS, law_prompt_rows),
 }
 
 
