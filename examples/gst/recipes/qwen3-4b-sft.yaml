@@ -1,0 +1,63 @@
+# SFT warm start for every GST tier: Qwen3-4B-Instruct-2507 LoRA on the worked tool-call episodes (17,000 rows).
+# Launch: python examples/gst/launch_hf.py sft examples/gst/recipes/qwen3-4b-sft.yaml --out-repo <user>/gst-qwen3-4b-sft
+#   or in the Halo image: python scripts/training/sft.py examples/gst/recipes/qwen3-4b-sft.yaml
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+
+# --- Dataset ---
+dataset:
+- akshitgupta9162/gst3b-sft@train
+- akshitgupta9162/gst-cycle-sft@train
+- akshitgupta9162/gst-prefile-sft@train
+- akshitgupta9162/gst-import-sft@train
+- akshitgupta9162/gst-gstr1-sft@train
+- akshitgupta9162/gst-recon-sft@train
+- akshitgupta9162/gst-law-sft@train
+conversation_field: messages
+tools_field: tools
+assistant_message_template: "<|im_start|>assistant\n"
+test_size: 0.01
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1.0
+gradient_accumulation_steps: 16
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 20
+
+# --- Sequence Length & Packing ---
+max_length: 16384   # the longest worked example is ~9.3k tokens
+packing: true
+
+# --- Output ---
+output_dir: checkpoints/gst-qwen3-4b-sft
+eval_strategy: steps
+eval_steps: 200
+save_strategy: steps
+save_steps: 200
+save_total_limit: 2
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 5
+logging_first_step: true
+report_to: none
+seed: 0

@@ -72,6 +72,11 @@ RECON_EVAL_SEEDS = range(1_500_000, 1_500_200)
 # GST law questions: templated scenarios with their own generator.
 LAW_TRAIN_SEEDS = range(100_000, 120_000)
 LAW_SFT_SEEDS = range(100_000, 102_000)
+HUB_USER = "akshitgupta9162"
+SFT_REPOS = tuple(
+    f"{HUB_USER}/{name}-sft"
+    for name in ("gst3b", "gst-cycle", "gst-prefile", "gst-import", "gst-gstr1", "gst-recon", "gst-law")
+)  # the worked examples of every tier, as data/build.py pushes them
 LAW_EVAL_SEEDS = range(1_600_000, 1_600_200)
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
