@@ -13,7 +13,7 @@ from gst_env.generator import DIFFICULTIES, generate_task
 from gst_env.mcp_server import TOOLS as MCP_TOOLS
 from gst_env.tools import FilingSession
 
-from halo.environments.episodes.episode_keys import COMPLETED_KEY
+from halo.environments.episodes.episode_keys import COMPLETED_KEY, SOLVE_RATE_KEY
 from halo.environments.episodes.episode_scoring import EpisodeGrade
 from halo.environments.episodes.messages import StepOutcome, Trajectory
 from halo.environments.protocols.native_tool_use import NativeToolUseEnvironment
@@ -166,6 +166,16 @@ class GstFilingEnvironment(NativeToolUseEnvironment):
         }
         objective = min(1.0, max(0.0, float(trajectory.info["gst"]["reward"])))
         return EpisodeGrade(objective, shaping={"submitted": self.submit_bonus if submitted else 0.0})
+
+    def rollout_metrics(self, trajectory: Trajectory) -> dict[str, float]:
+        """The grader's verdict as the solve rate (all 13 fields), and its partial-credit reward and submit rate."""
+        metrics = super().rollout_metrics(trajectory)
+        gst = trajectory.info.get("gst") or {}
+        if "passed" in gst:
+            metrics[SOLVE_RATE_KEY] = 1.0 if gst["passed"] else 0.0
+            metrics["outcome/gst_reward"] = float(gst["reward"])
+            metrics["outcome/submitted"] = 1.0 if gst["submitted"] else 0.0
+        return metrics
 
 
 def make_environment(config: dict[str, Any]) -> GstFilingEnvironment:

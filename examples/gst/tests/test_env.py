@@ -10,7 +10,12 @@ from gst_env.tools import FilingSession
 from halo_gst.env import ENVIRONMENT_TYPE, GstFilingEnvironment, build_registry, register, row_for_seed
 from halo_gst.golden import golden_calls, golden_turns
 
-from halo.environments.episodes.episode_keys import EPISODE_INVALID_KEY, REWARD_COMPONENTS_KEY
+from halo.environments.episodes.episode_keys import (
+    EPISODE_INVALID_KEY,
+    REWARD_COMPONENTS_KEY,
+    SOLVE_RATE_KEY,
+    solve_verdict,
+)
 from halo.environments.registry import build_environment
 from halo.rewards.terms import OBJECTIVE_REWARD_KEY
 
@@ -169,3 +174,15 @@ def test_builds_from_registry():
     assert isinstance(env, GstFilingEnvironment)
     assert env.max_turns == 20
     assert env.system_prompt
+
+
+def test_rollout_metrics_report_pass_verdict():
+    env = GstFilingEnvironment()
+    eid = _start(env)
+    step = _act(env, eid, "submit_return", {"gstr3b": solve(generate_task(7, "medium"))})
+    metrics = env.rollout_metrics(step.trajectory)
+    assert solve_verdict(metrics) is True
+    assert metrics["outcome/gst_reward"] == 1.0
+    eid = _start(env, seed=8)
+    step = _act(env, eid, "submit_return", {"gstr3b": {}})
+    assert env.rollout_metrics(step.trajectory)[SOLVE_RATE_KEY] == 0.0

@@ -1,0 +1,111 @@
+"""eval_gst: Halo's eval episode loop over fresh seeds, scored as a pass rate with a Wilson interval."""
+
+import ast
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from gst_env.generator import generate_task
+from gst_env.solver import solve
+from halo_gst.datasets import difficulty_for
+from halo_gst.evaluate import evaluate, parse_seeds
+
+GST = Path(__file__).resolve().parents[1]
+_GSTIN = re.compile(r"filing GSTR-3B for (\S+)")
+
+
+class ScriptedClient:
+    """An OpenAI-compatible client whose policy files ``answer(task)`` on its first turn."""
+
+    def __init__(self, answer, seeds):
+        self.answer = answer
+        self.tasks = {}
+        for seed in seeds:
+            task = generate_task(seed, difficulty_for(seed))
+            self.tasks[task.filer_gstin] = task
+        self.requests = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    async def _create(self, **request):
+        self.requests.append(request)
+        user = next(m for m in request["messages"] if m["role"] == "user")
+        task = self.tasks[_GSTIN.search(user["content"]).group(1)]
+        call = {
+            "id": "call_0",
+            "type": "function",
+            "function": {"name": "submit_return", "arguments": json.dumps({"gstr3b": self.answer(task)})},
+        }
+        body = {
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {"role": "assistant", "content": "", "tool_calls": [call]},
+                }
+            ],
+            "usage": {"completion_tokens": 10, "prompt_tokens": 100},
+        }
+        return SimpleNamespace(choices=body["choices"], model_dump=lambda: body)
+
+
+def _zeros(task):
+    heads = {"igst": 0, "cgst": 0, "sgst": 0}
+    return {
+        "outward_taxable_value": 0,
+        "nil_exempt_value": 0,
+        "outward_tax": heads,
+        "rcm_tax": heads,
+        "itc_available": heads,
+        "blocked_itc": 0,
+        "total_cash_payable": 0,
+    }
+
+
+def _run(answer, seeds, runs=2, seed=0):
+    client = ScriptedClient(answer, seeds)
+    out = asyncio.run(evaluate(client, model="scripted", seeds=seeds, runs=runs, seed=seed))
+    return out, client
+
+
+def test_parse_seeds():
+    assert list(parse_seeds("1000000:1000003")) == [1000000, 1000001, 1000002]
+
+
+def test_eval_scripted_policy():
+    seeds = range(1_000_000, 1_000_020)
+    out, _ = _run(solve, seeds)
+    assert out["pass_rate"] == 1.0
+    assert out["n"] == 20 and out["runs"] == 2
+    assert out["pass_ci95"][0] > 0.8
+    assert set(out["by_difficulty"]) == {"easy", "medium", "hard"}
+    assert out["metric"] == "GSTR-3B pass rate (all 13 fields exact, ₹1 tolerance)"
+
+
+def test_eval_zero_policy_fails_hard_split():
+    seeds = [s for s in range(1_000_000, 1_000_040) if difficulty_for(s) == "hard"]
+    out, _ = _run(_zeros, seeds)
+    assert out["pass_rate"] == 0.0
+    assert out["by_difficulty"]["hard"]["pass_rate"] == 0.0
+
+
+def test_eval_sends_sampling_seed_per_run():
+    _, client = _run(solve, range(1_000_000, 1_000_002), runs=2, seed=7)
+    assert sorted({r["seed"] for r in client.requests}) == [7, 8]
+
+
+@pytest.mark.parametrize("path", ["halo_gst/evaluate.py", "eval_gst.py"])
+def test_eval_runs_without_network_extras(path):
+    """The judges' rerun installs nothing: only the stdlib, the vendored package, Halo and the image's packages."""
+    allowed = {"halo", "halo_gst", "gst_env", "openai", "httpx", "vllm", "huggingface_hub", "__future__"}
+    tree = ast.parse((GST / path).read_text())
+    roots = {
+        (node.module if isinstance(node, ast.ImportFrom) else alias.name).split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom)) and (not isinstance(node, ast.ImportFrom) or node.level == 0)
+        for alias in node.names
+    }
+    assert roots - allowed - set(sys.stdlib_module_names) == set()
