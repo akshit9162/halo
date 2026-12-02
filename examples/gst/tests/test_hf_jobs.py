@@ -267,4 +267,6 @@ def test_grpo_jobs_serve_the_trained_model_and_sync_over_nccl():
     assert "python examples/gst/train_gst.py examples/gst/recipes/qwen3-4b-grpo.yaml" in t
     assert "--rollout_server_url=http://${HF_NETWORK_GROUP_PREFIX}rollout:8000" in t
     assert "--model_name_or_path=me/gst-qwen3-4b-sft-merged" in t and "--max_steps=100" in t
-    assert "trap" in t and "hf upload me/grpo /workspace/out . --private" in t
+    assert "trap finish EXIT" in t and "hf upload me/grpo /workspace/out . --private" in t
+    assert "while sleep 1200" in t  # a run killed at its hard timeout still leaves its checkpoints
+    assert 'hf upload me/grpo "$last" .' in t  # the final adapter at the root, where vLLM loads it

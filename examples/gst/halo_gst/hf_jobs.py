@@ -214,7 +214,15 @@ def grpo_jobs(
                     "set -euo pipefail",
                     *_CODE_SETUP,
                     "mkdir -p /workspace/out",
-                    f"trap '{upload} || true' EXIT",  # partial checkpoints survive a failed run
+                    "finish() {",
+                    f"  {upload} || true",
+                    "  last=$(ls -d /workspace/out/checkpoint-* 2>/dev/null | sort -V | tail -1)",
+                    f'  if [ -n "$last" ]; then hf upload {out_repo} "$last" . --private '
+                    "--commit-message 'final adapter at the root' || true; fi",
+                    "}",
+                    "trap finish EXIT",  # partial checkpoints survive a failed run
+                    # a run killed at its hard timeout gets no EXIT trap: upload as it goes
+                    f"(while sleep 1200; do {upload} > /dev/null 2>&1 || true; done) &",
                     "nvidia-smi --query-gpu=name,memory.total --format=csv",
                     " ".join(train),
                 ]
