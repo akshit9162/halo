@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
 
 import httpx  # noqa: E402
-from halo_gst.evaluate import evaluate, parse_seeds  # noqa: E402
+from halo_gst.evaluate import DEFAULT_SEEDS, ENVIRONMENTS, evaluate, parse_seeds  # noqa: E402
 from halo_gst.serving import serve_flags  # noqa: E402
 from openai import AsyncOpenAI  # noqa: E402
 
@@ -69,7 +69,8 @@ def main() -> None:
     p.add_argument("--model", required=True, help="Hub id of the base model")
     p.add_argument("--adapter", help="Hub id or path of a LoRA adapter on --model")
     p.add_argument("--base_url", help="an OpenAI-compatible server already serving the model; else vLLM is started")
-    p.add_argument("--seeds", default="1000000:1000300", help="lo:hi, half-open (default: the eval split)")
+    p.add_argument("--env", choices=ENVIRONMENTS, default="gst_filing", help="which tier to score")
+    p.add_argument("--seeds", default=None, help="lo:hi, half-open (default: the tier's eval split)")
     p.add_argument("--runs", type=int, default=3, help="sampling runs over every seed")
     p.add_argument("--seed", type=int, default=0, help="first sampling seed; run k uses seed+k")
     p.add_argument("--temperature", type=float, default=0.7)
@@ -94,7 +95,8 @@ def main() -> None:
         served = ADAPTER_NAME if (args.adapter and server is not None) else (args.adapter or args.model)
         result = asyncio.run(
             evaluate(
-                client, model=served, seeds=parse_seeds(args.seeds), runs=args.runs, seed=args.seed,
+                client, model=served, seeds=parse_seeds(args.seeds or DEFAULT_SEEDS[args.env]),
+                env=args.env, runs=args.runs, seed=args.seed,
                 temperature=args.temperature, max_tokens=args.max_tokens, max_turns=args.max_turns,
                 max_workers=args.max_workers,
             )

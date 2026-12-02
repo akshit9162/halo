@@ -4,10 +4,16 @@ import json
 from collections import Counter
 
 import pytest
+from halo_gst.cycle_env import GstCycleEnvironment
 from halo_gst.datasets import (
+    CYCLE_EVAL_SEEDS,
+    CYCLE_SFT_SEEDS,
+    CYCLE_TRAIN_SEEDS,
     EVAL_SEEDS,
     SFT_SEEDS,
     TRAIN_SEEDS,
+    cycle_prompt_rows,
+    cycle_sft_row,
     difficulty_for,
     prompt_rows,
     rows_digest,
@@ -81,3 +87,34 @@ def test_sft_rows_have_uniform_keys_for_arrow():
 
 def test_eval_split_fixed():
     assert rows_digest(prompt_rows(EVAL_SEEDS)) == EVAL_DIGEST
+
+
+@pytest.mark.parametrize("seed", list(CYCLE_SFT_SEEDS)[:10])
+def test_cycle_sft_rows_replay_to_full_marks(seed):
+    row = cycle_sft_row(seed)
+    messages = row["messages"]
+    env = GstCycleEnvironment(client_summary=row["client_summary"], max_turns=64)
+    ids, _ = env.reset([messages[1]["content"]], [{"seed": row["seed"]}])
+    replies = iter(m for m in messages if m["role"] == "tool")
+    step = None
+    for m in messages[2:]:
+        if m["role"] != "assistant" or not m["tool_calls"]:
+            continue
+        (step,) = env.step(ids, [m["content"]], [{"tool_calls": m["tool_calls"]}])
+        got = [x.content for x in step.trajectory.messages if x.role == "tool"][-len(m["tool_calls"]) :]
+        assert got == [next(replies)["content"] for _ in m["tool_calls"]]
+    assert step.done
+    assert step.trajectory.info[REWARD_COMPONENTS_KEY][OBJECTIVE_REWARD_KEY] == 1.0
+
+
+def test_cycle_splits_disjoint_and_skip_gst_env_held_out():
+    train, ev = set(CYCLE_TRAIN_SEEDS), set(CYCLE_EVAL_SEEDS)
+    assert set(CYCLE_SFT_SEEDS) <= train
+    assert not train & ev
+    assert not set(range(9000, 10000)) & (train | ev)
+
+
+def test_cycle_rows_alternate_client_summary():
+    rows = cycle_prompt_rows(range(4))
+    assert [r["client_summary"] for r in rows] == [True, False, True, False]
+    assert set(rows[0]) == {"prompt", "seed", "client_summary"}

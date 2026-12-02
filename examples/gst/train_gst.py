@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]  # halo_gst + gst_env, and the repo root for ``scripts``
 
-from halo_gst.env import register  # noqa: E402
+from halo_gst.registry import register  # noqa: E402
 
 from halo.entrypoints.script import with_distributed_teardown  # noqa: E402
 from scripts.training.grpo.environmental import main  # noqa: E402

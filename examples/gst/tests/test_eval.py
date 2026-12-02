@@ -9,9 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from gst_env.cycle import generate_cycle_task
+from gst_env.expert import Expert
 from gst_env.generator import generate_task
 from gst_env.solver import solve
-from halo_gst.datasets import difficulty_for
+from halo_gst.datasets import cycle_client_summary, difficulty_for
 from halo_gst.evaluate import evaluate, parse_seeds
 
 GST = Path(__file__).resolve().parents[1]
@@ -109,3 +111,46 @@ def test_eval_runs_without_network_extras(path):
         for alias in node.names
     }
     assert roots - allowed - set(sys.stdlib_module_names) == set()
+
+
+class ExpertCycleClient:
+    """Replays gst-env's cycle expert turn by turn: the n-th request gets the expert's n-th call."""
+
+    def __init__(self, seeds):
+        self.logs = {}
+        for seed in seeds:
+            summary = cycle_client_summary(seed)
+            task = generate_cycle_task(seed)
+            self.logs[task.filer_gstin] = Expert(task, summary).run().log
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    async def _create(self, **request):
+        user = next(m for m in request["messages"] if m["role"] == "user")
+        gstin = re.search(r"client (\S+) \(", user["content"]).group(1)
+        n = sum(1 for m in request["messages"] if m["role"] == "assistant")
+        entry = self.logs[gstin][n]
+        call = {
+            "id": f"c{n}",
+            "type": "function",
+            "function": {"name": entry["name"], "arguments": json.dumps(entry["args"] or {})},
+        }
+        body = {
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {"role": "assistant", "content": "", "tool_calls": [call]},
+                }
+            ],
+            "usage": {"completion_tokens": 10},
+        }
+        return SimpleNamespace(choices=body["choices"], model_dump=lambda: body)
+
+
+def test_eval_cycle_tier_with_expert_policy():
+    seeds = range(1_100_000, 1_100_006)
+    out = asyncio.run(evaluate(ExpertCycleClient(seeds), model="expert", seeds=seeds, runs=1, env="gst_cycle"))
+    assert out["pass_rate"] == 1.0
+    assert out["env"] == "gst_cycle"
+    assert set(out["by_difficulty"]) == {"client_summary", "no_summary"}
+    assert out["mean_process_score"] == 1.0

@@ -7,8 +7,9 @@ import pytest
 from gst_env.generator import generate_task
 from gst_env.solver import solve
 from gst_env.tools import FilingSession
-from halo_gst.env import ENVIRONMENT_TYPE, GstFilingEnvironment, build_registry, register, row_for_seed
+from halo_gst.env import ENVIRONMENT_TYPE, GstFilingEnvironment, build_registry, row_for_seed
 from halo_gst.golden import golden_calls, golden_turns
+from halo_gst.registry import register
 
 from halo.environments.episodes.episode_keys import (
     EPISODE_INVALID_KEY,

@@ -7,7 +7,8 @@ from gst_env.stats import wilson
 
 from halo.environments.rollout_config import RolloutConfig
 from halo.environments.rollouts.eval_runner import collect_results
-from halo_gst.datasets import prompt_rows
+from halo_gst.cycle_env import GstCycleEnvironment
+from halo_gst.datasets import cycle_prompt_rows, prompt_rows
 from halo_gst.env import GstFilingEnvironment
 
 METRIC = "GSTR-3B pass rate (all 13 fields exact, ₹1 tolerance)"
@@ -39,6 +40,39 @@ def _rate(passed: int, n: int) -> dict[str, Any]:
     return {"pass_rate": passed / n if n else 0.0, "pass_ci95": [lo, hi], "n": n}
 
 
+ENVIRONMENTS = ("gst_filing", "gst_cycle")
+DEFAULT_SEEDS = {"gst_filing": "1000000:1000300", "gst_cycle": "1100000:1100200"}
+METRICS = {
+    "gst_filing": METRIC,
+    "gst_cycle": "GST monthly cycle pass rate (GSTR-1, IMS, GSTR-3B and client message all correct)",
+}
+
+
+def _batches(env: str, seeds: range | list[int], max_turns: int | None) -> list[tuple[Any, list[dict[str, Any]]]]:
+    """``(environment, examples)`` pairs: the cycle tier's two variants take different tool sets, so one each."""
+    turns = {"max_turns": max_turns} if max_turns else {}
+    if env == "gst_filing":
+        examples = [
+            {"prompt": r["prompt"], "context": {"seed": r["seed"], "difficulty": r["difficulty"]},
+             "group": r["difficulty"], "id": r["seed"]}
+            for r in prompt_rows(seeds)
+        ]  # fmt: skip
+        return [(GstFilingEnvironment(**turns), examples)]
+    if env == "gst_cycle":
+        batches = []
+        for summary in (True, False):
+            examples = [
+                {"prompt": r["prompt"], "context": {"seed": r["seed"]},
+                 "group": "client_summary" if summary else "no_summary", "id": r["seed"]}
+                for r in cycle_prompt_rows(seeds)
+                if r["client_summary"] is summary
+            ]  # fmt: skip
+            if examples:
+                batches.append((GstCycleEnvironment(client_summary=summary, **turns), examples))
+        return batches
+    raise ValueError(f"env must be one of {ENVIRONMENTS}, got {env!r}")
+
+
 async def evaluate(
     client: Any,
     *,
@@ -46,6 +80,7 @@ async def evaluate(
     seeds: range | list[int],
     runs: int = 3,
     seed: int = 0,
+    env: str = "gst_filing",
     temperature: float = 0.7,
     max_tokens: int = 4096,
     max_turns: int | None = None,
@@ -53,46 +88,47 @@ async def evaluate(
 ) -> dict[str, Any]:
     """``runs`` passes over every seed, sampling seeds ``seed``..``seed+runs-1``. A sample the driver lost (endpoint
     fault) counts as a failure and is reported under ``errors``."""
-    env = GstFilingEnvironment(**({"max_turns": max_turns} if max_turns else {}))
-    rows = prompt_rows(seeds)
-    examples = [
-        {
-            "prompt": r["prompt"],
-            "context": {"seed": r["seed"], "difficulty": r["difficulty"]},
-            "group": r["difficulty"],
-            "id": r["seed"],
-        }
-        for r in rows
-    ]
+    batches = _batches(env, seeds, max_turns)
     rollout = RolloutConfig(temperature=temperature, max_tokens=max_tokens, model_name=model, request_timeout=600.0)
     started = time.monotonic()
     samples: list[tuple[str, dict[str, Any]]] = []
     per_run = []
     for k in range(runs):
-        results = await collect_results(
-            env, examples, _SeededClient(client, seed + k), rollout=rollout, max_workers=max_workers
-        )
-        run_samples = [(r["group"], s) for r in results for s in r["samples"]]
+        run_samples = []
+        for environment, examples in batches:
+            results = await collect_results(
+                environment, examples, _SeededClient(client, seed + k), rollout=rollout, max_workers=max_workers,
+                collect_trajectories=True,
+            )  # fmt: skip
+            run_samples += [(r["group"], s) for r in results for s in r["samples"]]
         per_run.append(sum(bool(s["success"]) for _, s in run_samples) / max(1, len(run_samples)))
         samples += run_samples
+
+    def gst_info(sample: dict[str, Any]) -> dict[str, Any]:
+        return ((sample.get("trajectory") or {}).get("info") or {}).get("gst") or {}
 
     def summary(subset: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
         passed = sum(bool(s["success"]) for _, s in subset)
         rewards = [s["reward"] or 0.0 for _, s in subset]
         return {**_rate(passed, len(subset)), "mean_reward": sum(rewards) / max(1, len(rewards))}
 
-    overall = summary(samples)
-    return {
-        "metric": METRIC,
+    n = sum(len(examples) for _, examples in batches)
+    result = {
+        "metric": METRICS[env],
+        "env": env,
         "model": model,
-        **overall,
-        "n": len(rows),
+        **summary(samples),
+        "n": n,
         "runs": runs,
         "per_run_pass_rate": per_run,
         "by_difficulty": {d: summary([x for x in samples if x[0] == d]) for d in sorted({g for g, _ in samples})},
         "errors": sum(1 for _, s in samples if s.get("success") is None or "error" in s),
-        "seeds": [min(seeds), max(seeds) + 1] if len(rows) else [],
+        "seeds": [min(seeds), max(seeds) + 1] if n else [],
         "sampling_seeds": list(range(seed, seed + runs)),
         "temperature": temperature,
         "wall_seconds": round(time.monotonic() - started, 1),
     }
+    process = [gst_info(s)["process_score"] for _, s in samples if "process_score" in gst_info(s)]
+    if process:
+        result["mean_process_score"] = sum(process) / len(process)
+    return result

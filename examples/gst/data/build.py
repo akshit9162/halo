@@ -17,7 +17,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from datasets import Dataset  # noqa: E402
-from halo_gst.datasets import EVAL_SEEDS, SFT_SEEDS, TRAIN_SEEDS, prompt_rows, rows_digest, sft_row  # noqa: E402
+from halo_gst.datasets import (  # noqa: E402
+    CYCLE_EVAL_SEEDS,
+    CYCLE_SFT_SEEDS,
+    CYCLE_TRAIN_SEEDS,
+    EVAL_SEEDS,
+    SFT_SEEDS,
+    TRAIN_SEEDS,
+    cycle_prompt_rows,
+    cycle_sft_row,
+    prompt_rows,
+    rows_digest,
+    sft_row,
+)
 
 logger = logging.getLogger("gst.build")
 
@@ -25,6 +37,9 @@ SPLITS = {
     "train": lambda: prompt_rows(TRAIN_SEEDS),
     "sft": lambda: [sft_row(s) for s in SFT_SEEDS],
     "eval": lambda: prompt_rows(EVAL_SEEDS),
+    "cycle-train": lambda: cycle_prompt_rows(CYCLE_TRAIN_SEEDS),
+    "cycle-sft": lambda: [cycle_sft_row(s) for s in CYCLE_SFT_SEEDS],
+    "cycle-eval": lambda: cycle_prompt_rows(CYCLE_EVAL_SEEDS),
 }
 
 
@@ -42,7 +57,7 @@ def main() -> None:
     ds.to_parquet(args.out / f"{args.split}.parquet")
     logger.info("%s: %d rows -> %s (digest %s)", args.split, len(ds), args.out, rows_digest(rows)[:16])
     if args.push:
-        ds.push_to_hub(args.push, split="test" if args.split == "eval" else "train", private=True)
+        ds.push_to_hub(args.push, split="test" if args.split.endswith("eval") else "train", private=True)
         logger.info("pushed to https://huggingface.co/datasets/%s (private)", args.push)
 
 
