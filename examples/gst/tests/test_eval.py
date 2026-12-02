@@ -18,6 +18,7 @@ from halo_gst.evaluate import evaluate, parse_seeds
 from halo_gst.gstr1_env import generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import generate_import_task, golden_return
 from halo_gst.prefile_env import generate_prefile_task, golden_corrections
+from halo_gst.recon_env import generate_recon_task, golden_reconciliation
 
 GST = Path(__file__).resolve().parents[1]
 _GSTIN = re.compile(r"filing GSTR-3B for (\S+)")
@@ -207,3 +208,23 @@ def test_eval_gstr1_tier_with_golden_preparer():
     assert out["pass_rate"] == 1.0 and out["env"] == "gst_gstr1" and out["n"] == 4
     out = asyncio.run(evaluate(ReplayClient(lazy), model="lazy", seeds=seeds, runs=1, env="gst_gstr1"))
     assert out["pass_rate"] == 0.0 and out["mean_reward"] == 0.0
+
+
+def test_eval_recon_tier_with_golden_reviewer():
+    seeds = range(1_500_000, 1_500_004)
+    logs, lazy = {}, {}
+    for seed in seeds:
+        task = generate_recon_task(seed)
+        gold = golden_reconciliation(task)
+        logs[task.books.gstin] = [{"name": "submit_reconciliation", "args": gold}]
+        accept_all = [{**d, "status": "matched", "ims_action": "accept"} for d in gold["documents"]]
+        lazy[task.books.gstin] = [
+            {
+                "name": "submit_reconciliation",
+                "args": {"documents": accept_all, "missing_in_gstr2b": [], "itc_at_risk": 0},
+            }
+        ]
+    out = asyncio.run(evaluate(ReplayClient(logs), model="golden", seeds=seeds, runs=1, env="gst_recon"))
+    assert out["pass_rate"] == 1.0 and out["env"] == "gst_recon" and out["n"] == 4
+    out = asyncio.run(evaluate(ReplayClient(lazy), model="lazy", seeds=seeds, runs=1, env="gst_recon"))
+    assert out["pass_rate"] < 1.0

@@ -19,6 +19,9 @@ from halo_gst.datasets import (
     PREFILE_EVAL_SEEDS,
     PREFILE_SFT_SEEDS,
     PREFILE_TRAIN_SEEDS,
+    RECON_EVAL_SEEDS,
+    RECON_SFT_SEEDS,
+    RECON_TRAIN_SEEDS,
     SFT_SEEDS,
     TRAIN_SEEDS,
     cycle_prompt_rows,
@@ -31,6 +34,8 @@ from halo_gst.datasets import (
     prefile_prompt_rows,
     prefile_sft_row,
     prompt_rows,
+    recon_prompt_rows,
+    recon_sft_row,
     rows_digest,
     sft_row,
     task_fingerprint,
@@ -39,6 +44,7 @@ from halo_gst.env import GstFilingEnvironment
 from halo_gst.gstr1_env import GstGstr1Environment, generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import GstImportEnvironment, generate_import_task
 from halo_gst.prefile_env import GstPrefileEnvironment, generate_prefile_task
+from halo_gst.recon_env import GstReconEnvironment, generate_recon_task, golden_reconciliation
 
 from halo.environments.episodes.episode_keys import REWARD_COMPONENTS_KEY
 from halo.rewards.terms import OBJECTIVE_REWARD_KEY
@@ -250,8 +256,14 @@ def test_gstr1_sft_rows_replay_to_full_marks(seed):
 def test_gstr1_splits_share_no_seeds_with_other_tiers():
     train, ev = set(GSTR1_TRAIN_SEEDS), set(GSTR1_EVAL_SEEDS)
     assert set(GSTR1_SFT_SEEDS) <= train and not train & ev
-    others = (set(CYCLE_TRAIN_SEEDS) | set(CYCLE_EVAL_SEEDS) | set(PREFILE_TRAIN_SEEDS) | set(PREFILE_EVAL_SEEDS)
-              | set(IMPORT_TRAIN_SEEDS) | set(IMPORT_EVAL_SEEDS))
+    others = (
+        set(CYCLE_TRAIN_SEEDS)
+        | set(CYCLE_EVAL_SEEDS)
+        | set(PREFILE_TRAIN_SEEDS)
+        | set(PREFILE_EVAL_SEEDS)
+        | set(IMPORT_TRAIN_SEEDS)
+        | set(IMPORT_EVAL_SEEDS)
+    )
     assert not (train | ev) & others
 
 
@@ -263,3 +275,50 @@ def test_gstr1_eval_split_fixed():
     assert rows_digest(gstr1_prompt_rows(GSTR1_EVAL_SEEDS)) == GSTR1_EVAL_DIGEST
     tasks = [{"seed": s, "gstr1": golden_gstr1(generate_gstr1_task(s))} for s in GSTR1_EVAL_SEEDS]
     assert rows_digest(tasks) == GSTR1_EVAL_TASK_DIGEST
+
+
+@pytest.mark.parametrize("seed", list(RECON_SFT_SEEDS)[:8])
+def test_recon_sft_rows_replay_to_full_marks(seed):
+    row = recon_sft_row(seed)
+    messages = row["messages"]
+    env = GstReconEnvironment(max_turns=8)
+    ids, _ = env.reset([messages[1]["content"]], [{"seed": row["seed"]}])
+    replies = iter(m for m in messages if m["role"] == "tool")
+    step = None
+    for m in messages[2:]:
+        if m["role"] != "assistant" or not m["tool_calls"]:
+            continue
+        (step,) = env.step(ids, [m["content"]], [{"tool_calls": m["tool_calls"]}])
+        got = [x.content for x in step.trajectory.messages if x.role == "tool"][-len(m["tool_calls"]) :]
+        assert got == [next(replies)["content"] for _ in m["tool_calls"]]
+    assert step.done
+    assert step.trajectory.info[REWARD_COMPONENTS_KEY][OBJECTIVE_REWARD_KEY] == 1.0
+    assert sorted(t["function"]["name"] for t in json.loads(row["tools"])) == sorted(env.registry.names())
+    assert "Working:" in messages[-3]["content"]
+
+
+def test_recon_splits_share_no_books_with_other_tiers():
+    train, ev = set(RECON_TRAIN_SEEDS), set(RECON_EVAL_SEEDS)
+    assert set(RECON_SFT_SEEDS) <= train and not train & ev
+    others = (
+        set(CYCLE_TRAIN_SEEDS)
+        | set(CYCLE_EVAL_SEEDS)
+        | set(PREFILE_TRAIN_SEEDS)
+        | set(PREFILE_EVAL_SEEDS)
+        | set(IMPORT_TRAIN_SEEDS)
+        | set(IMPORT_EVAL_SEEDS)
+    )
+    assert not (train | ev) & others
+
+
+RECON_EVAL_DIGEST = "8e19b2382d02a2d6b776e2c9229b0e7f04dce0247449c691db1c043803e9ecf8"
+RECON_EVAL_TASK_DIGEST = "50b10281eeb5a3bf7d384b8dc62cdff15da9d097ddaa36607b96dc267a097c45"
+
+
+def test_recon_eval_split_fixed():
+    assert rows_digest(recon_prompt_rows(RECON_EVAL_SEEDS)) == RECON_EVAL_DIGEST
+    tasks = [
+        {"seed": s, "files": generate_recon_task(s).files, "truth": golden_reconciliation(generate_recon_task(s))}
+        for s in RECON_EVAL_SEEDS
+    ]
+    assert rows_digest(tasks) == RECON_EVAL_TASK_DIGEST

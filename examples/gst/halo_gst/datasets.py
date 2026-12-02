@@ -22,6 +22,8 @@ from halo_gst.import_env import TOOLS as IMPORT_TOOLS
 from halo_gst.import_env import ImportSession, filing_notes, generate_import_task, golden_return
 from halo_gst.prefile_env import TOOLS as PREFILE_TOOLS
 from halo_gst.prefile_env import PrefileSession, explain_mutation, generate_prefile_task, golden_corrections
+from halo_gst.recon_env import TOOLS as RECON_TOOLS
+from halo_gst.recon_env import ReconSession, generate_recon_task, golden_reconciliation, recon_notes
 
 TRAIN_SEEDS = [*range(0, 9_000), *range(10_000, 51_000)]  # 50,000 seeds, gst-env's held-out 9000-9999 excluded
 SFT_SEEDS = range(0, 5_000)
@@ -41,6 +43,10 @@ IMPORT_EVAL_SEEDS = range(1_300_000, 1_300_200)
 GSTR1_TRAIN_SEEDS = range(60_000, 80_000)
 GSTR1_SFT_SEEDS = range(60_000, 62_000)
 GSTR1_EVAL_SEEDS = range(1_400_000, 1_400_200)
+# GSTR-2B reconciliation: built on the cycle task of the same seed, with books no other cycle-based split uses.
+RECON_TRAIN_SEEDS = range(80_000, 100_000)
+RECON_SFT_SEEDS = range(80_000, 82_000)
+RECON_EVAL_SEEDS = range(1_500_000, 1_500_200)
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
 
@@ -292,6 +298,36 @@ def gstr1_sft_row(seed: int) -> dict[str, Any]:
     return {
         "messages": messages,
         "tools": json.dumps(registry_from_specs(GSTR1_TOOLS).to_openai_tools()),
+        "seed": seed,
+        "task_id": task.task_id,
+    }
+
+
+def recon_prompt_rows(seeds: Iterable[int]) -> list[dict[str, Any]]:
+    return [{"prompt": ReconSession(generate_recon_task(seed)).instructions(), "seed": seed} for seed in seeds]
+
+
+def recon_sft_row(seed: int) -> dict[str, Any]:
+    """The reviewer's episode on ``seed``: read both files, write the working, submit the true reconciliation."""
+    task = generate_recon_task(seed)
+    session = ReconSession(task)
+    messages = [_message("system", SYSTEM_PROMPT), _message("user", session.instructions())]
+    steps = [
+        ("read_file", "The purchase register first: ledgers, reverse charge and receipt.", {"name": "purchases.csv"}),
+        ("read_file", "Then GSTR-2B, to match each supplier upload.", {"name": "gstr2b.json"}),
+        ("submit_reconciliation", recon_notes(task), golden_reconciliation(task)),
+    ]
+    for i, (name, why, args) in enumerate(steps):
+        call_id = f"call_{i}"
+        call = {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        messages.append(_message("assistant", why, tool_calls=[call]))
+        messages.append(_message("tool", json.dumps(session.call(name, args)), tool_call_id=call_id))
+    if not session.result["passed"]:
+        raise AssertionError(f"golden reconciliation failed seed {seed}: {session.result}")
+    messages.append(_message("assistant", f"Reconciled GSTR-2B for {task.books.gstin}."))
+    return {
+        "messages": messages,
+        "tools": json.dumps(registry_from_specs(RECON_TOOLS).to_openai_tools()),
         "seed": seed,
         "task_id": task.task_id,
     }
