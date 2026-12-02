@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import importlib.util
 import json
 import re
 import sys
@@ -242,3 +243,31 @@ def test_eval_law_tier_with_golden_answerer():
     client = ReplayClient(logs, key=lambda prompt: prompt)
     out = asyncio.run(evaluate(client, model="golden", seeds=seeds, runs=1, env="gst_law_qa"))
     assert out["pass_rate"] == 1.0 and out["env"] == "gst_law_qa" and out["n"] == 4
+
+
+def _eval_script():
+    spec = importlib.util.spec_from_file_location("eval_gst", Path(__file__).resolve().parents[1] / "eval_gst.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_readiness_check_sends_the_servers_key(monkeypatch):
+    eval_gst, seen = _eval_script(), []
+    monkeypatch.setenv("OPENAI_API_KEY", "k3y")
+
+    def get(url, **kwargs):
+        seen.append(kwargs.get("headers", {}).get("Authorization"))
+        return SimpleNamespace(status_code=200 if seen[-1] == "Bearer k3y" else 401)
+
+    monkeypatch.setattr(eval_gst.httpx, "get", get)
+    eval_gst._wait_ready("http://rollout:8000/v1", None, timeout=1)
+    assert seen == ["Bearer k3y"]
+
+
+def test_a_refused_key_fails_at_once_instead_of_waiting_out_the_timeout(monkeypatch):
+    eval_gst = _eval_script()
+    monkeypatch.setattr(eval_gst.httpx, "get", lambda url, **kwargs: SimpleNamespace(status_code=401))
+    monkeypatch.setattr(eval_gst.time, "sleep", lambda s: pytest.fail("waited on a 401"))
+    with pytest.raises(SystemExit, match="401"):
+        eval_gst._wait_ready("http://rollout:8000/v1", None, timeout=600)

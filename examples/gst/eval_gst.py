@@ -52,14 +52,18 @@ def _serve(args: argparse.Namespace) -> subprocess.Popen:
 
 def _wait_ready(base_url: str, server: subprocess.Popen | None, timeout: float) -> None:
     deadline = time.monotonic() + timeout
+    headers = {"Authorization": f"Bearer {os.environ.get('OPENAI_API_KEY', 'EMPTY')}"}
     while time.monotonic() < deadline:
         if server is not None and server.poll() is not None:
             raise SystemExit(f"vLLM exited with code {server.returncode} before it was ready")
         try:
-            if httpx.get(f"{base_url}/models", timeout=5).status_code == 200:
-                return
+            status = httpx.get(f"{base_url}/models", headers=headers, timeout=5).status_code
         except httpx.HTTPError:
-            pass
+            status = None
+        if status == 200:
+            return
+        if status in (401, 403):
+            raise SystemExit(f"{base_url} refused the key (HTTP {status}): set OPENAI_API_KEY to the server's --api-key")
         time.sleep(5)
     raise SystemExit(f"no server answered at {base_url} within {timeout:.0f}s")
 
