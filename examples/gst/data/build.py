@@ -1,0 +1,50 @@
+"""Build the GST splits as Parquet, and optionally push each to the Hugging Face Hub (private).
+
+    python examples/gst/data/build.py --split train --out data/gst3b-prompts
+    python examples/gst/data/build.py --split sft   --out data/gst3b-sft  --push akshit9162/gst3b-sft
+    python examples/gst/data/build.py --split eval  --out data/gst3b-eval
+
+train: GRPO prompt rows (seed, difficulty, instructions) for 50,000 seeds. sft: the expert's tool-call episodes on
+seeds 0-4,999. eval: 300 prompt rows on seeds 1,000,000-1,000,299. No row carries an answer.
+"""
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+from datasets import Dataset  # noqa: E402
+from halo_gst.datasets import EVAL_SEEDS, SFT_SEEDS, TRAIN_SEEDS, prompt_rows, rows_digest, sft_row  # noqa: E402
+
+logger = logging.getLogger("gst.build")
+
+SPLITS = {
+    "train": lambda: prompt_rows(TRAIN_SEEDS),
+    "sft": lambda: [sft_row(s) for s in SFT_SEEDS],
+    "eval": lambda: prompt_rows(EVAL_SEEDS),
+}
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--split", choices=sorted(SPLITS), required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--push", metavar="REPO_ID", help="push as a private dataset to this Hub repo")
+    args = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+    rows = SPLITS[args.split]()
+    ds = Dataset.from_list(rows)
+    args.out.mkdir(parents=True, exist_ok=True)
+    ds.to_parquet(args.out / f"{args.split}.parquet")
+    logger.info("%s: %d rows -> %s (digest %s)", args.split, len(ds), args.out, rows_digest(rows)[:16])
+    if args.push:
+        ds.push_to_hub(args.push, split="test" if args.split == "eval" else "train", private=True)
+        logger.info("pushed to https://huggingface.co/datasets/%s (private)", args.push)
+
+
+if __name__ == "__main__":
+    main()
