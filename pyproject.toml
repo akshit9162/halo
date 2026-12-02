@@ -148,7 +148,7 @@ explicit = true
 target-version = "py312"
 line-length = 119
 # docker/vllm/parity/fixtures carries hub remote-code modules verbatim.
-extend-exclude = ["docker/vllm/parity/fixtures"]
+extend-exclude = ["docker/vllm/parity/fixtures", "examples/gst/gst_env", "examples/gst/gst_env_tests"]  # gst_env: vendored byte-identical from gst-env
 
 [tool.ruff.lint]
 # E,F,W,I = pycodestyle/pyflakes/isort; UP = pyupgrade; B = bugbear; C4 = comprehensions;
