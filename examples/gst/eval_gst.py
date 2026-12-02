@@ -1,7 +1,7 @@
 """Score a model on GSTR-3B filing: pass rate over fresh seeds, 3 sampling runs, written to a JSON file.
 
     python examples/gst/eval_gst.py --model Qwen/Qwen3-4B-Instruct-2507 --out results-base.json
-    python examples/gst/eval_gst.py --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshit9162/<adapter> --out tuned.json
+    python examples/gst/eval_gst.py --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/<adapter> --out tuned.json
 
 Without --base_url it starts vLLM on this machine (the Halo vLLM image) with the family's tool-call flags and stops
 it at the end; with --base_url it uses a server already running. Tasks are generated from their seeds, so it reads no

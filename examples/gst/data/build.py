@@ -1,7 +1,7 @@
 """Build the GST splits as Parquet, and optionally push each to the Hugging Face Hub (private).
 
     python examples/gst/data/build.py --split train --out data/gst3b-prompts
-    python examples/gst/data/build.py --split sft   --out data/gst3b-sft  --push akshit9162/gst3b-sft
+    python examples/gst/data/build.py --split sft   --out data/gst3b-sft  --push akshitgupta9162/gst3b-sft
     python examples/gst/data/build.py --split eval  --out data/gst3b-eval
 
 train: GRPO prompt rows (seed, difficulty, instructions) for 50,000 seeds. sft: the expert's tool-call episodes on
