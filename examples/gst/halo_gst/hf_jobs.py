@@ -288,7 +288,7 @@ def launch_pair(
         info = _wait(api, client_job.id, poll_secs)
         _settle(budget, client_run, info)
     finally:
-        with_retries(lambda: api.cancel_job(job_id=server_job.id))
+        with_retries(lambda: api.cancel_job(job_id=server_job.id), waits=RETRY_WAITS * 4)
         _settle(budget, server_run, _wait(api, server_job.id, poll_secs))
     if info.status.stage != "COMPLETED":
         raise RuntimeError(f"eval client {client_job.id} ended {info.status.stage}: {info.status.message}")
@@ -296,8 +296,12 @@ def launch_pair(
 
 
 def _wait(api: Any, job_id: str, poll_secs: float) -> Any:
+    """Poll until the job ends; a dropped connection is waited out, since the job's own timeout bounds the loop."""
     while True:
-        info = with_retries(lambda: api.inspect_job(job_id=job_id))
+        try:
+            info = with_retries(lambda: api.inspect_job(job_id=job_id))
+        except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError):
+            continue
         if info.status.stage in TERMINAL:
             return info
         time.sleep(poll_secs)

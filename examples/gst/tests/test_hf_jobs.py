@@ -299,3 +299,23 @@ def test_grpo_jobs_serve_the_trained_model_and_sync_over_nccl():
     assert "trap finish EXIT" in t and "hf upload me/grpo /workspace/out . --private" in t
     assert "while sleep 1200" in t  # a run killed at its hard timeout still leaves its checkpoints
     assert 'hf upload me/grpo "$last" .' in t  # the final adapter at the root, where vLLM loads it
+
+
+def test_polling_outlasts_a_long_outage_so_the_server_is_still_cancelled(tmp_path, monkeypatch):
+    monkeypatch.setattr("halo_gst.hf_jobs.time.sleep", lambda s: None)
+    api, budget = _PairApi(), _pair_budget(tmp_path)
+    outage = iter(range(12))  # more failures than with_retries' default tolerance
+    real_inspect = api.inspect_job
+
+    def inspect_job(job_id):
+        if next(outage, None) is not None:
+            raise httpx.ConnectError("Connection reset by peer")
+        return real_inspect(job_id)
+
+    api.inspect_job = inspect_job
+    server, client = eval_jobs(
+        model="Qwen/Qwen3-4B-Instruct-2507", adapter=None, envs=("gst_filing",), runs=1,
+        code_revision="a", owner="me", hours=1, group="g", api_key="k", result_name="r",
+    )  # fmt: skip
+    launch_pair(api, budget, "eval", server, client, client_gpu="A100", poll_secs=0)
+    assert api.cancelled == ["job1"]
