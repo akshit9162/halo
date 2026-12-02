@@ -3,11 +3,16 @@
 from halo.environments.registry import register_environment
 from halo_gst.cycle_env import CYCLE_ENVIRONMENT_TYPE, make_cycle_environment
 from halo_gst.env import ENVIRONMENT_TYPE, make_environment
+from halo_gst.prefile_env import PREFILE_ENVIRONMENT_TYPE, make_prefile_environment
 
-TIERS = {ENVIRONMENT_TYPE: make_environment, CYCLE_ENVIRONMENT_TYPE: make_cycle_environment}
+TIERS = {
+    ENVIRONMENT_TYPE: make_environment,
+    CYCLE_ENVIRONMENT_TYPE: make_cycle_environment,
+    PREFILE_ENVIRONMENT_TYPE: make_prefile_environment,
+}
 
 
 def register() -> None:
-    """Register ``gst_filing`` and ``gst_cycle``; safe to call more than once."""
+    """Register every tier in ``TIERS``; safe to call more than once."""
     for name, factory in TIERS.items():
         register_environment(name, factory, override=True)

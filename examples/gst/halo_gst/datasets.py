@@ -16,6 +16,8 @@ from gst_env.tools import FilingSession
 
 from halo_gst.env import SYSTEM_PROMPT, build_registry, registry_from_specs
 from halo_gst.golden import golden_turns
+from halo_gst.prefile_env import TOOLS as PREFILE_TOOLS
+from halo_gst.prefile_env import PrefileSession, explain_mutation, generate_prefile_task, golden_corrections
 
 TRAIN_SEEDS = [*range(0, 9_000), *range(10_000, 51_000)]  # 50,000 seeds, gst-env's held-out 9000-9999 excluded
 SFT_SEEDS = range(0, 5_000)
@@ -24,6 +26,10 @@ EVAL_SEEDS = range(1_000_000, 1_000_300)
 CYCLE_TRAIN_SEEDS = [*range(0, 9_000), *range(10_000, 20_000)]
 CYCLE_SFT_SEEDS = range(0, 2_000)
 CYCLE_EVAL_SEEDS = range(1_100_000, 1_100_200)
+# The pre-filing review tier is built on the cycle task of the same seed, so its seeds share no books with a cycle split.
+PREFILE_TRAIN_SEEDS = range(20_000, 40_000)
+PREFILE_SFT_SEEDS = range(20_000, 22_000)
+PREFILE_EVAL_SEEDS = range(1_200_000, 1_200_200)
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
 
@@ -162,5 +168,51 @@ def cycle_sft_row(seed: int) -> dict[str, Any]:
         "tools": json.dumps(tools),
         "seed": seed,
         "client_summary": summary,
+        "task_id": task.task_id,
+    }
+
+
+def _amount(x: float) -> str:
+    return f"{x:.0f}" if float(x).is_integer() else f"{x:.2f}"
+
+
+def prefile_prompt_rows(seeds: Iterable[int]) -> list[dict[str, Any]]:
+    return [{"prompt": PrefileSession(generate_prefile_task(seed)).instructions(), "seed": seed} for seed in seeds]
+
+
+_PREFILE_READS = (
+    ("get_draft", "First the junior's draft."),
+    ("get_sales_register", "Now the sales register, to check 3.1 and 3.2."),
+    ("get_purchase_register", "The purchase register, with the client's confirmations, for reverse charge and ITC."),
+    ("get_gstr2b", "GSTR-2B, to see which credit is available in 4A(5)."),
+    ("get_opening_credit", "The opening credit ledger balance, for the cash in 6.1."),
+)
+
+
+def prefile_sft_row(seed: int) -> dict[str, Any]:
+    """The reviewer's episode on ``seed``: read everything, then submit every wrong cell with the check's reason."""
+    task = generate_prefile_task(seed)
+    session = PrefileSession(task)
+    messages = [_message("system", SYSTEM_PROMPT), _message("user", session.instructions())]
+    corrections = golden_corrections(task)
+    causes = "\n".join(f"- {explain_mutation(task, kind, doc)}" for kind, doc in task.mutations)
+    cells_ = "\n".join(f"- {c['table']} {c['field']}: {_amount(c['value'])}" for c in corrections)
+    review = f"What the junior got wrong:\n{causes}\nCells to correct ({len(corrections)}):\n{cells_}"
+    steps = [
+        *((name, why, {}) for name, why in _PREFILE_READS),
+        ("submit_review", review, {"corrections": corrections}),
+    ]
+    for i, (name, why, args) in enumerate(steps):
+        call_id = f"call_{i}"
+        call = {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        messages.append(_message("assistant", why, tool_calls=[call]))
+        messages.append(_message("tool", json.dumps(session.call(name, args)), tool_call_id=call_id))
+    if not session.result["passed"]:
+        raise AssertionError(f"golden review failed prefile seed {seed}: {session.result}")
+    messages.append(_message("assistant", f"Review submitted: {len(corrections)} cell(s) corrected."))
+    return {
+        "messages": messages,
+        "tools": json.dumps(registry_from_specs(PREFILE_TOOLS).to_openai_tools()),
+        "seed": seed,
         "task_id": task.task_id,
     }

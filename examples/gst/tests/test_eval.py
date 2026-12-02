@@ -15,6 +15,7 @@ from gst_env.generator import generate_task
 from gst_env.solver import solve
 from halo_gst.datasets import cycle_client_summary, difficulty_for
 from halo_gst.evaluate import evaluate, parse_seeds
+from halo_gst.prefile_env import generate_prefile_task, golden_corrections
 
 GST = Path(__file__).resolve().parents[1]
 _GSTIN = re.compile(r"filing GSTR-3B for (\S+)")
@@ -113,15 +114,11 @@ def test_eval_runs_without_network_extras(path):
     assert roots - allowed - set(sys.stdlib_module_names) == set()
 
 
-class ExpertCycleClient:
-    """Replays gst-env's cycle expert turn by turn: the n-th request gets the expert's n-th call."""
+class ReplayClient:
+    """Replays a scripted episode per client turn by turn: the n-th request gets the n-th call."""
 
-    def __init__(self, seeds):
-        self.logs = {}
-        for seed in seeds:
-            summary = cycle_client_summary(seed)
-            task = generate_cycle_task(seed)
-            self.logs[task.filer_gstin] = Expert(task, summary).run().log
+    def __init__(self, logs):
+        self.logs = logs  # client GSTIN -> [{"name", "args"}]
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     async def _create(self, **request):
@@ -147,10 +144,35 @@ class ExpertCycleClient:
         return SimpleNamespace(choices=body["choices"], model_dump=lambda: body)
 
 
+def _expert_cycle_logs(seeds):
+    logs = {}
+    for seed in seeds:
+        task = generate_cycle_task(seed)
+        logs[task.filer_gstin] = Expert(task, cycle_client_summary(seed)).run().log
+    return logs
+
+
 def test_eval_cycle_tier_with_expert_policy():
     seeds = range(1_100_000, 1_100_006)
-    out = asyncio.run(evaluate(ExpertCycleClient(seeds), model="expert", seeds=seeds, runs=1, env="gst_cycle"))
+    client = ReplayClient(_expert_cycle_logs(seeds))
+    out = asyncio.run(evaluate(client, model="expert", seeds=seeds, runs=1, env="gst_cycle"))
     assert out["pass_rate"] == 1.0
     assert out["env"] == "gst_cycle"
     assert set(out["by_difficulty"]) == {"client_summary", "no_summary"}
     assert out["mean_process_score"] == 1.0
+
+
+def test_eval_prefile_tier_with_golden_reviewer():
+    seeds = range(1_200_000, 1_200_006)
+    logs = {}
+    for seed in seeds:
+        task = generate_prefile_task(seed)
+        logs[task.books.gstin] = [
+            {"name": "get_draft", "args": {}},
+            {"name": "submit_review", "args": {"corrections": golden_corrections(task)}},
+        ]
+    out = asyncio.run(evaluate(ReplayClient(logs), model="golden", seeds=seeds, runs=1, env="gst_prefile"))
+    assert out["pass_rate"] == 1.0 and out["env"] == "gst_prefile" and out["n"] == 6
+    lazy = {gstin: [{"name": "submit_review", "args": {"corrections": []}}] for gstin in logs}
+    out = asyncio.run(evaluate(ReplayClient(lazy), model="lazy", seeds=seeds, runs=1, env="gst_prefile"))
+    assert out["pass_rate"] == 0.0 and out["mean_reward"] == 0.0

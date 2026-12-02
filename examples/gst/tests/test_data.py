@@ -10,17 +10,23 @@ from halo_gst.datasets import (
     CYCLE_SFT_SEEDS,
     CYCLE_TRAIN_SEEDS,
     EVAL_SEEDS,
+    PREFILE_EVAL_SEEDS,
+    PREFILE_SFT_SEEDS,
+    PREFILE_TRAIN_SEEDS,
     SFT_SEEDS,
     TRAIN_SEEDS,
     cycle_prompt_rows,
     cycle_sft_row,
     difficulty_for,
+    prefile_prompt_rows,
+    prefile_sft_row,
     prompt_rows,
     rows_digest,
     sft_row,
     task_fingerprint,
 )
 from halo_gst.env import GstFilingEnvironment
+from halo_gst.prefile_env import GstPrefileEnvironment, generate_prefile_task
 
 from halo.environments.episodes.episode_keys import REWARD_COMPONENTS_KEY
 from halo.rewards.terms import OBJECTIVE_REWARD_KEY
@@ -118,3 +124,56 @@ def test_cycle_rows_alternate_client_summary():
     rows = cycle_prompt_rows(range(4))
     assert [r["client_summary"] for r in rows] == [True, False, True, False]
     assert set(rows[0]) == {"prompt", "seed", "client_summary"}
+
+
+@pytest.mark.parametrize("seed", list(PREFILE_SFT_SEEDS)[:10])
+def test_prefile_sft_rows_replay_to_full_marks(seed):
+    row = prefile_sft_row(seed)
+    messages = row["messages"]
+    env = GstPrefileEnvironment(max_turns=16)
+    ids, _ = env.reset([messages[1]["content"]], [{"seed": row["seed"]}])
+    replies = iter(m for m in messages if m["role"] == "tool")
+    step = None
+    for m in messages[2:]:
+        if m["role"] != "assistant" or not m["tool_calls"]:
+            continue
+        (step,) = env.step(ids, [m["content"]], [{"tool_calls": m["tool_calls"]}])
+        got = [x.content for x in step.trajectory.messages if x.role == "tool"][-len(m["tool_calls"]) :]
+        assert got == [next(replies)["content"] for _ in m["tool_calls"]]
+    assert step.done
+    assert step.trajectory.info[REWARD_COMPONENTS_KEY][OBJECTIVE_REWARD_KEY] == 1.0
+    assert sorted(t["function"]["name"] for t in json.loads(row["tools"])) == sorted(env.registry.names())
+
+
+def test_prefile_sft_row_explains_each_wrong_cell():
+    row = prefile_sft_row(list(PREFILE_SFT_SEEDS)[0])
+    review = [m for m in row["messages"] if m["tool_calls"]][-1]
+    assert review["tool_calls"][0]["function"]["name"] == "submit_review"
+    corrections = json.loads(review["tool_calls"][0]["function"]["arguments"])["corrections"]
+    assert corrections
+    for cell in corrections:
+        assert f"{cell['table']} {cell['field']}" in review["content"]
+
+
+def test_prefile_splits_disjoint_from_each_other_and_from_cycle_books():
+    train, ev = set(PREFILE_TRAIN_SEEDS), set(PREFILE_EVAL_SEEDS)
+    assert set(PREFILE_SFT_SEEDS) <= train and not train & ev
+    # a prefile task is built on the cycle task of the same seed: no prefile seed may share books with a cycle split
+    cycle = set(CYCLE_TRAIN_SEEDS) | set(CYCLE_EVAL_SEEDS)
+    assert not (train | ev) & cycle
+    assert not set(range(9000, 10000)) & (train | ev)
+    assert set(prefile_prompt_rows(range(2))[0]) == {"prompt", "seed"}
+
+
+# The prefile eval set's prompts and its hidden tasks (each draft and its wrong cells); neither may move.
+PREFILE_EVAL_DIGEST = "589622ef2fe70343109a3ae4dcd8ce4f4a4235e455b9568ac2a808d1b8131386"
+PREFILE_EVAL_TASK_DIGEST = "a04910a0bac528406d7f7a8ed281249333bdb628b562763829779dbab67c3089"
+
+
+def test_prefile_eval_split_fixed():
+    assert rows_digest(prefile_prompt_rows(PREFILE_EVAL_SEEDS)) == PREFILE_EVAL_DIGEST
+    tasks = []
+    for seed in PREFILE_EVAL_SEEDS:
+        t = generate_prefile_task(seed)
+        tasks.append({"seed": seed, "draft": t.draft, "wrong": sorted(map(list, t.wrong_cells))})
+    assert rows_digest(tasks) == PREFILE_EVAL_TASK_DIGEST

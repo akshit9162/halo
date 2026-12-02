@@ -8,8 +8,9 @@ from gst_env.stats import wilson
 from halo.environments.rollout_config import RolloutConfig
 from halo.environments.rollouts.eval_runner import collect_results
 from halo_gst.cycle_env import GstCycleEnvironment
-from halo_gst.datasets import cycle_prompt_rows, prompt_rows
+from halo_gst.datasets import cycle_prompt_rows, prefile_prompt_rows, prompt_rows
 from halo_gst.env import GstFilingEnvironment
+from halo_gst.prefile_env import GstPrefileEnvironment
 
 METRIC = "GSTR-3B pass rate (all 13 fields exact, ₹1 tolerance)"
 
@@ -40,11 +41,12 @@ def _rate(passed: int, n: int) -> dict[str, Any]:
     return {"pass_rate": passed / n if n else 0.0, "pass_ci95": [lo, hi], "n": n}
 
 
-ENVIRONMENTS = ("gst_filing", "gst_cycle")
-DEFAULT_SEEDS = {"gst_filing": "1000000:1000300", "gst_cycle": "1100000:1100200"}
+ENVIRONMENTS = ("gst_filing", "gst_cycle", "gst_prefile")
+DEFAULT_SEEDS = {"gst_filing": "1000000:1000300", "gst_cycle": "1100000:1100200", "gst_prefile": "1200000:1200200"}
 METRICS = {
     "gst_filing": METRIC,
     "gst_cycle": "GST monthly cycle pass rate (GSTR-1, IMS, GSTR-3B and client message all correct)",
+    "gst_prefile": "Pre-filing review pass rate (every wrong GSTR-3B cell corrected, nothing right broken)",
 }
 
 
@@ -70,6 +72,12 @@ def _batches(env: str, seeds: range | list[int], max_turns: int | None) -> list[
             if examples:
                 batches.append((GstCycleEnvironment(client_summary=summary, **turns), examples))
         return batches
+    if env == "gst_prefile":
+        examples = [
+            {"prompt": r["prompt"], "context": {"seed": r["seed"]}, "group": "prefile", "id": r["seed"]}
+            for r in prefile_prompt_rows(seeds)
+        ]
+        return [(GstPrefileEnvironment(**turns), examples)]
     raise ValueError(f"env must be one of {ENVIRONMENTS}, got {env!r}")
 
 

@@ -22,10 +22,15 @@ from halo_gst.datasets import (  # noqa: E402
     CYCLE_SFT_SEEDS,
     CYCLE_TRAIN_SEEDS,
     EVAL_SEEDS,
+    PREFILE_EVAL_SEEDS,
+    PREFILE_SFT_SEEDS,
+    PREFILE_TRAIN_SEEDS,
     SFT_SEEDS,
     TRAIN_SEEDS,
     cycle_prompt_rows,
     cycle_sft_row,
+    prefile_prompt_rows,
+    prefile_sft_row,
     prompt_rows,
     rows_digest,
     sft_row,
@@ -40,6 +45,9 @@ SPLITS = {
     "cycle-train": lambda: cycle_prompt_rows(CYCLE_TRAIN_SEEDS),
     "cycle-sft": lambda: [cycle_sft_row(s) for s in CYCLE_SFT_SEEDS],
     "cycle-eval": lambda: cycle_prompt_rows(CYCLE_EVAL_SEEDS),
+    "prefile-train": lambda: prefile_prompt_rows(PREFILE_TRAIN_SEEDS),
+    "prefile-sft": lambda: [prefile_sft_row(s) for s in PREFILE_SFT_SEEDS],
+    "prefile-eval": lambda: prefile_prompt_rows(PREFILE_EVAL_SEEDS),
 }
 
 
