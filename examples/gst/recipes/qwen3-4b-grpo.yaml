@@ -1,0 +1,71 @@
+# Environmental GRPO on every GST tier (gst_mixed) from the SFT model, LoRA, one trainer GPU + one vLLM GPU.
+# Launch: python examples/gst/launch_hf.py grpo examples/gst/recipes/qwen3-4b-grpo.yaml --out-repo <user>/gst-qwen3-4b-grpo
+#   Serve the same model with --weight-transfer-config '{"backend": "nccl"}' --return-tokens-as-token-ids
+#   --logprobs-mode processed_logprobs --enable-auto-tool-choice --tool-call-parser hermes (halo_gst/hf_jobs.py).
+
+# --- Model ---
+model_name_or_path: akshitgupta9162/gst-qwen3-4b-sft-merged
+
+# --- Environment ---
+environment_type: gst_mixed
+max_turns: 40              # the cycle tier's; the other tiers end at their submit
+rewards:
+  - source: environment
+
+# --- Rollouts ---
+rollout_server_url: "http://localhost:8000"
+rollout_group_port: 51216
+rollout_actor_budget: 64
+rollout_connection_timeout: 600.0   # the server job may still be loading the model when training starts
+request_timeout: 300.0
+episode_timeout: 1800.0
+rollout_temperature: 1.0     # on-policy: the trainer scores at the engine's temperature
+rollout_top_p: 1.0
+rollout_max_tokens: 4096     # per turn
+rollout_max_episode_tokens: 24576
+
+# --- Dataset ---
+dataset:
+- akshitgupta9162/gst-mixed-prompts@train
+context_fields: [seed, tier, client_summary]
+test_size: 0.0
+
+# --- GRPO ---
+num_generations: 8
+beta: 0.0
+loss_type: dapo
+epsilon: 0.2
+scale_rewards: batch
+drop_degenerate_groups: true   # a group that all passed or all failed teaches nothing
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# --- Training ---
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 8    # 32 episodes (4 tasks x 8) per step
+max_steps: 150
+learning_rate: 1.0e-05
+lr_scheduler_type: constant_with_warmup
+warmup_steps: 5
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+
+# --- Output ---
+output_dir: checkpoints/gst-qwen3-4b-grpo
+eval_strategy: "no"
+save_strategy: steps
+save_steps: 25
+save_total_limit: 3
+save_only_model: true
+save_completions: true      # the trajectories, published with the submission after a trufflehog scan
+
+# --- Logging ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+log_completions: false
+seed: 0

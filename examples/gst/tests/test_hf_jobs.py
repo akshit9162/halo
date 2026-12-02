@@ -14,8 +14,10 @@ from halo_gst.hf_jobs import (
     HALO_IMAGE,
     VLLM_IMAGE,
     eval_jobs,
+    grpo_jobs,
     launch,
     launch_pair,
+    merge_job,
     sft_job,
     with_retries,
 )
@@ -218,3 +220,51 @@ def test_pair_stops_the_server_when_the_client_ends_and_settles_both(tmp_path, s
             run()
     assert api.cancelled == ["job1"]
     assert budget.spent("huggingface") == pytest.approx(0.5 * 5.0 + 0.5 * 0.03, abs=0.01)  # costs are kept to the cent
+
+
+GRPO_RECIPE = HERE / "recipes" / "qwen3-4b-grpo.yaml"
+
+
+def test_grpo_recipe_trains_every_tier_from_the_sft_model():
+    cfg = yaml.safe_load(GRPO_RECIPE.read_text())
+    assert cfg["model_name_or_path"] == "akshitgupta9162/gst-qwen3-4b-sft-merged"
+    assert cfg["environment_type"] == "gst_mixed" and cfg["max_turns"] == 40
+    assert cfg["dataset"] == ["akshitgupta9162/gst-mixed-prompts@train"]
+    assert cfg["context_fields"] == ["seed", "tier", "client_summary"]
+    assert cfg["rewards"] == [{"source": "environment"}]
+    assert cfg["report_to"] == "none" and cfg["save_completions"] is True
+
+
+def test_merge_job_folds_the_adapter_and_uploads_a_full_model():
+    job = merge_job(adapter_repo="me/sft", out_repo="me/sft-merged", code_revision="r", hours=1)
+    assert job["image"] == HALO_IMAGE and job["flavor"] == "cpu-upgrade"
+    s = job["command"][-1]
+    assert "hf download me/sft --local-dir /workspace/adapter" in s
+    assert "python scripts/after_training/merge_peft_adapters.py --adapter_dir /workspace/adapter" in s
+    assert "--output_dir /workspace/merged" in s and "hf upload me/sft-merged /workspace/merged . --private" in s
+
+
+def test_grpo_jobs_serve_the_trained_model_and_sync_over_nccl():
+    server, trainer = grpo_jobs(
+        recipe="examples/gst/recipes/qwen3-4b-grpo.yaml", model="me/gst-qwen3-4b-sft-merged", out_repo="me/grpo",
+        code_revision="r", owner="me", hours=2, group="g", max_steps=100,
+    )  # fmt: skip
+    assert server["network_group"] == trainer["network_group"] == "g" and server["network_aliases"] == ["rollout"]
+    assert server["image"] == VLLM_IMAGE and trainer["image"] == HALO_IMAGE
+    assert server["flavor"] == trainer["flavor"] == "h200"
+    s, t = server["command"][-1], trainer["command"][-1]
+    for flag in (
+        "vllm serve me/gst-qwen3-4b-sft-merged",
+        '--weight-transfer-config \'{"backend": "nccl"}\'',
+        "--return-tokens-as-token-ids",
+        "--logprobs-mode processed_logprobs",
+        "--tool-call-parser hermes",
+    ):
+        assert flag in s, flag
+    assert server["env"]["VLLM_SERVER_DEV_MODE"] == "1"
+    for env in (server["env"], trainer["env"]):
+        assert env["NCCL_NET"] == "Socket" and env["NCCL_IB_DISABLE"] == "1"
+    assert "python examples/gst/train_gst.py examples/gst/recipes/qwen3-4b-grpo.yaml" in t
+    assert "--rollout_server_url=http://${HF_NETWORK_GROUP_PREFIX}rollout:8000" in t
+    assert "--model_name_or_path=me/gst-qwen3-4b-sft-merged" in t and "--max_steps=100" in t
+    assert "trap" in t and "hf upload me/grpo /workspace/out . --private" in t

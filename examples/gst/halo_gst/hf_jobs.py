@@ -141,6 +141,92 @@ def eval_jobs(
     return server, client
 
 
+NCCL_ENV = {"NCCL_NET": "Socket", "NCCL_IB_DISABLE": "1", "NCCL_SOCKET_IFNAME": "^lo,docker"}
+
+
+def merge_job(*, adapter_repo: str, out_repo: str, code_revision: str, hours: float) -> dict[str, Any]:
+    """Fold a LoRA adapter into its base model on CPU and upload the full model to the private ``out_repo``."""
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            *_CODE_SETUP,
+            f"hf download {adapter_repo} --local-dir /workspace/adapter --exclude 'checkpoint-*/*' 'log/*'",
+            "python scripts/after_training/merge_peft_adapters.py --adapter_dir /workspace/adapter "
+            "--output_dir /workspace/merged --streaming",
+            f"hf upload {out_repo} /workspace/merged . --private --commit-message 'merged {adapter_repo}'",
+        ]
+    )
+    return {
+        "image": HALO_IMAGE,
+        "command": ["bash", "-c", script],
+        "flavor": FLAVORS["CPU"],
+        "timeout": f"{hours:g}h",
+        "secrets": {"HF_TOKEN": None},
+        "volumes": [_code_volume(_owner(out_repo), code_revision)],
+        "labels": {"project": "halo-gst", "kind": "merge"},
+    }
+
+
+def grpo_jobs(
+    *,
+    recipe: str,
+    model: str,
+    out_repo: str,
+    code_revision: str,
+    owner: str,
+    hours: float,
+    group: str,
+    max_steps: int | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A vLLM rollout server and an environmental-GRPO trainer in one network group; the trainer pushes its weights
+    to the server over NCCL and uploads its checkpoints and completions to the private ``out_repo`` when it exits."""
+    serve = ["vllm serve", model, "--host 0.0.0.0 --port 8000 --seed 0 --max-model-len 32768",
+             "--gpu-memory-utilization 0.85 --dtype auto", "--weight-transfer-config '{\"backend\": \"nccl\"}'",
+             "--moe-backend triton --return-tokens-as-token-ids --logprobs-mode processed_logprobs",
+             "--enable-prefix-caching", *serve_flags(model)]  # fmt: skip
+    train = [
+        f"python examples/gst/train_gst.py {recipe}",
+        f"--model_name_or_path={model}",
+        f"--rollout_server_url=http://${{HF_NETWORK_GROUP_PREFIX}}{SERVER_ALIAS}:8000",
+        "--output_dir=/workspace/out --report_to=none",
+        *([f"--max_steps={max_steps}"] if max_steps else []),
+    ]
+    upload = f"hf upload {out_repo} /workspace/out . --private --commit-message 'GRPO: {recipe}'"
+    common = {"timeout": f"{hours:g}h", "network_group": group, "labels": {"project": "halo-gst", "kind": "grpo"}}
+    server = {
+        **common,
+        "image": VLLM_IMAGE,
+        "flavor": FLAVORS["H200"],
+        "network_aliases": [SERVER_ALIAS],
+        "command": ["bash", "-c", "set -euo pipefail\nexec " + " ".join(serve)],
+        "env": {**NCCL_ENV, "VLLM_SERVER_DEV_MODE": "1", "VLLM_ENFORCE_STRICT_TOOL_CALLING": "0"},
+        "secrets": {"HF_TOKEN": None},
+    }
+    trainer = {
+        **common,
+        "image": HALO_IMAGE,
+        "flavor": FLAVORS["H200"],
+        "command": [
+            "bash",
+            "-c",
+            "\n".join(
+                [
+                    "set -euo pipefail",
+                    *_CODE_SETUP,
+                    "mkdir -p /workspace/out",
+                    f"trap '{upload} || true' EXIT",  # partial checkpoints survive a failed run
+                    "nvidia-smi --query-gpu=name,memory.total --format=csv",
+                    " ".join(train),
+                ]
+            ),
+        ],
+        "env": dict(NCCL_ENV),
+        "secrets": {"HF_TOKEN": None},
+        "volumes": [_code_volume(owner, code_revision)],
+    }
+    return server, trainer
+
+
 def _timeout_hours(timeout: str) -> float:
     if not timeout.endswith("h"):
         raise ValueError(f"job timeout {timeout!r} must be given in hours, e.g. '5h'")
@@ -164,7 +250,14 @@ def launch(
 
 
 def launch_pair(
-    api: Any, budget: Budget, name: str, server: dict[str, Any], client: dict[str, Any], *, poll_secs: float = 60
+    api: Any,
+    budget: Budget,
+    name: str,
+    server: dict[str, Any],
+    client: dict[str, Any],
+    *,
+    client_gpu: str = "CPU",
+    poll_secs: float = 60,
 ) -> Any:
     """Run ``client`` against ``server``: both reserved first, the server cancelled once the client ends (whatever
     happens), both settled; raises if the client did not complete."""
@@ -172,7 +265,7 @@ def launch_pair(
         PLATFORM, name + " (server)", "H200", gpus=1, timeout_hours=_timeout_hours(server["timeout"])
     )
     client_run = budget.reserve(
-        PLATFORM, name + " (client)", "CPU", gpus=1, timeout_hours=_timeout_hours(client["timeout"])
+        PLATFORM, name + " (client)", client_gpu, gpus=1, timeout_hours=_timeout_hours(client["timeout"])
     )
     server_job = with_retries(lambda: api.run_job(**server))
     logger.info("server job %s started: %s", server_job.id, server_job.url)
