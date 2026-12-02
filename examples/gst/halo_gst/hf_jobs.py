@@ -12,17 +12,21 @@ import httpx
 from huggingface_hub import HfApi, Volume
 
 from halo_gst.budget import Budget
+from halo_gst.serving import serve_flags
 
 logger = logging.getLogger(__name__)
 
 HALO_VERSION = "1.3.0"
 HALO_IMAGE = f"public.ecr.aws/whitecircle/halo:hopper-{HALO_VERSION}"
+VLLM_IMAGE = f"public.ecr.aws/whitecircle/halo:vllm-0.32.0-{HALO_VERSION}"
 PLATFORM = "huggingface"
 CODE_REPO_NAME = "halo-gst-code"
 CODE_MOUNT = "/code"
 CODE_PATTERNS = ["halo/**", "scripts/**", "examples/gst/**"]
 CODE_IGNORE = ["**/__pycache__/**", "**/*.pyc", "**/.pytest_cache/**"]
-FLAVORS = {"H200": "h200"}
+FLAVORS = {"H200": "h200", "CPU": "cpu-upgrade"}
+SERVER_ALIAS = "rollout"
+ADAPTER_NAME = "gst"
 TERMINAL = {"COMPLETED", "CANCELED", "ERROR", "DELETED"}
 RETRY_WAITS = (5, 15, 30, 60, 120)
 
@@ -38,6 +42,18 @@ def with_retries[T](fn: Callable[[], T], waits: tuple[float, ...] = RETRY_WAITS)
     return fn()
 
 
+_CODE_SETUP = (
+    f"mkdir -p /workspace && cp -r {CODE_MOUNT}/. /workspace/ && cd /workspace",
+    "export PYTHONPATH=/workspace:/workspace/examples/gst PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+)
+
+
+def _code_volume(owner: str, revision: str) -> Volume:
+    return Volume(
+        type="model", source=f"{owner}/{CODE_REPO_NAME}", mount_path=CODE_MOUNT, revision=revision, read_only=True
+    )
+
+
 def _owner(out_repo: str) -> str:
     return out_repo.split("/", 1)[0]
 
@@ -49,12 +65,13 @@ def sft_job(
     script = "\n".join(
         [
             "set -euo pipefail",
-            f"mkdir -p /workspace && cp -r {CODE_MOUNT}/. /workspace/ && cd /workspace",
-            "export PYTHONPATH=/workspace:/workspace/examples/gst PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+            *_CODE_SETUP,
             "nvidia-smi --query-gpu=name,memory.total --format=csv",
             f"python scripts/training/sft.py {recipe} --report_to=none --output_dir=/workspace/out"
             + (f" --max_steps={max_steps}" if max_steps else ""),
             f"hf upload {out_repo} /workspace/out . --private --commit-message 'SFT: {recipe}'",
+            "last=$(ls -d /workspace/out/checkpoint-* | sort -V | tail -1)",
+            f'hf upload {out_repo} "$last" . --private --commit-message "final adapter at the root"',
         ]
     )
     return {
@@ -63,17 +80,65 @@ def sft_job(
         "flavor": FLAVORS[gpu],
         "timeout": f"{hours:g}h",
         "secrets": {"HF_TOKEN": None},
-        "volumes": [
-            Volume(
-                type="model",
-                source=f"{_owner(out_repo)}/{CODE_REPO_NAME}",
-                mount_path=CODE_MOUNT,
-                revision=code_revision,
-                read_only=True,
-            )
-        ],
+        "volumes": [_code_volume(_owner(out_repo), code_revision)],
         "labels": {"project": "halo-gst", "kind": "sft"},
     }
+
+
+def eval_jobs(
+    *,
+    model: str,
+    adapter: str | None,
+    envs: tuple[str, ...],
+    runs: int,
+    code_revision: str,
+    owner: str,
+    hours: float,
+    group: str,
+    api_key: str,
+    result_name: str,
+    seeds: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A vLLM server job and an eval client job in one network group; the client scores each of ``envs`` against the
+    server and uploads each result to the private ``<owner>/gst-eval-results`` dataset as ``<result_name>/<env>.json``."""
+    serve = ["vllm serve", model, "--host 0.0.0.0 --port 8000", '--api-key "$OPENAI_API_KEY"',
+             "--seed 0 --max-model-len 32768", *serve_flags(model)]  # fmt: skip
+    if adapter:
+        serve += ["--enable-lora --max-lora-rank 64", f"--lora-modules {ADAPTER_NAME}={adapter}"]
+    client_lines = []
+    for env in envs:
+        client_lines += [
+            " ".join(
+                [
+                    "python examples/gst/eval_gst.py",
+                    f"--model {ADAPTER_NAME if adapter else model}",
+                    f"--base_url http://${{HF_NETWORK_GROUP_PREFIX}}{SERVER_ALIAS}:8000/v1",
+                    f"--env {env} --runs {runs} --out /workspace/{env}.json",
+                    *([f"--seeds {seeds}"] if seeds else []),
+                ]
+            ),
+            f"hf upload {owner}/gst-eval-results /workspace/{env}.json {result_name}/{env}.json "
+            "--repo-type dataset --private",
+        ]
+    common = {"timeout": f"{hours:g}h", "network_group": group, "labels": {"project": "halo-gst", "kind": "eval"}}
+    server = {
+        **common,
+        "image": VLLM_IMAGE,
+        "flavor": FLAVORS["H200"],
+        "network_aliases": [SERVER_ALIAS],
+        "command": ["bash", "-c", "set -euo pipefail\nexec " + " ".join(serve)],
+        "env": {"VLLM_LOGGING_LEVEL": "WARNING"},
+        "secrets": {"OPENAI_API_KEY": api_key, "HF_TOKEN": None},
+    }
+    client = {
+        **common,
+        "image": HALO_IMAGE,
+        "flavor": FLAVORS["CPU"],
+        "command": ["bash", "-c", "\n".join(["set -euo pipefail", *_CODE_SETUP, *client_lines])],
+        "secrets": {"OPENAI_API_KEY": api_key, "HF_TOKEN": None},
+        "volumes": [_code_volume(owner, code_revision)],
+    }
+    return server, client
 
 
 def _timeout_hours(timeout: str) -> float:
@@ -91,24 +156,58 @@ def launch(
     logger.info("reserved $%.2f; HF credit left after: $%.2f", run["usd"], budget.remaining(PLATFORM))
     started = with_retries(lambda: api.run_job(**job))
     logger.info("job %s started: %s", started.id, started.url)
+    info = _wait(api, started.id, poll_secs)
+    _settle(budget, run, info)
+    if info.status.stage != "COMPLETED":
+        raise RuntimeError(f"job {started.id} ended {info.status.stage}: {info.status.message}")
+    return info
+
+
+def launch_pair(
+    api: Any, budget: Budget, name: str, server: dict[str, Any], client: dict[str, Any], *, poll_secs: float = 60
+) -> Any:
+    """Run ``client`` against ``server``: both reserved first, the server cancelled once the client ends (whatever
+    happens), both settled; raises if the client did not complete."""
+    server_run = budget.reserve(
+        PLATFORM, name + " (server)", "H200", gpus=1, timeout_hours=_timeout_hours(server["timeout"])
+    )
+    client_run = budget.reserve(
+        PLATFORM, name + " (client)", "CPU", gpus=1, timeout_hours=_timeout_hours(client["timeout"])
+    )
+    server_job = with_retries(lambda: api.run_job(**server))
+    logger.info("server job %s started: %s", server_job.id, server_job.url)
+    try:
+        client_job = with_retries(lambda: api.run_job(**client))
+        logger.info("client job %s started: %s", client_job.id, client_job.url)
+        info = _wait(api, client_job.id, poll_secs)
+        _settle(budget, client_run, info)
+    finally:
+        with_retries(lambda: api.cancel_job(job_id=server_job.id))
+        _settle(budget, server_run, _wait(api, server_job.id, poll_secs))
+    if info.status.stage != "COMPLETED":
+        raise RuntimeError(f"eval client {client_job.id} ended {info.status.stage}: {info.status.message}")
+    return info
+
+
+def _wait(api: Any, job_id: str, poll_secs: float) -> Any:
     while True:
-        info = with_retries(lambda: api.inspect_job(job_id=started.id))
+        info = with_retries(lambda: api.inspect_job(job_id=job_id))
         if info.status.stage in TERMINAL:
-            break
+            return info
         time.sleep(poll_secs)
+
+
+def _settle(budget: Budget, run: dict[str, Any], info: Any) -> None:
     durations = getattr(info, "durations", None)
     hours = durations.total_secs / 3600 if durations and durations.total_secs else run["timeout_hours"]
     budget.settle(run, actual_hours=hours)
     logger.info(
-        "job %s %s after %.1f min; HF credit left: $%.2f",
-        started.id,
+        "%s: %s after %.1f min; HF credit left: $%.2f",
+        run["name"],
         info.status.stage,
         hours * 60,
         budget.remaining(PLATFORM),
     )
-    if info.status.stage != "COMPLETED":
-        raise RuntimeError(f"job {started.id} ended {info.status.stage}: {info.status.message}")
-    return info
 
 
 def sync_code(api: HfApi, repo_root: str, owner: str) -> str:

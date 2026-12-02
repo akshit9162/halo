@@ -9,7 +9,16 @@ import pytest
 import yaml
 from halo_gst.budget import Budget, BudgetExceeded
 from halo_gst.datasets import SFT_REPOS
-from halo_gst.hf_jobs import CODE_MOUNT, HALO_IMAGE, launch, sft_job, with_retries
+from halo_gst.hf_jobs import (
+    CODE_MOUNT,
+    HALO_IMAGE,
+    VLLM_IMAGE,
+    eval_jobs,
+    launch,
+    launch_pair,
+    sft_job,
+    with_retries,
+)
 
 HERE = Path(__file__).resolve().parents[1]
 RECIPE = HERE / "recipes" / "qwen3-4b-sft.yaml"
@@ -119,3 +128,93 @@ def test_smoke_run_caps_steps():
     job = sft_job("r.yaml", code_revision="x", out_repo="me/o", hours=0.5, max_steps=5)
     assert "--max_steps=5" in job["command"][-1] and job["timeout"] == "0.5h"
     assert "--max_steps" not in sft_job("r.yaml", code_revision="x", out_repo="me/o", hours=5)["command"][-1]
+
+
+def test_sft_job_puts_the_final_adapter_at_the_repo_root():
+    script = sft_job("r.yaml", code_revision="x", out_repo="me/o", hours=5)["command"][-1]
+    assert "ls -d /workspace/out/checkpoint-* | sort -V | tail -1" in script
+    assert script.index("hf upload me/o /workspace/out .") < script.index('hf upload me/o "$last" .')
+
+
+def test_eval_jobs_share_a_network_and_a_key():
+    server, client = eval_jobs(
+        model="Qwen/Qwen3-4B-Instruct-2507", adapter="me/gst-sft", envs=("gst_cycle", "gst_law_qa"), runs=3,
+        code_revision="abc", owner="me", hours=1.5, group="gst-eval-1", api_key="k3y", result_name="base",
+    )  # fmt: skip
+    assert server["network_group"] == client["network_group"] == "gst-eval-1"
+    assert server["network_aliases"] == ["rollout"] and server["image"] == VLLM_IMAGE and server["flavor"] == "h200"
+    assert client["image"] == HALO_IMAGE and client["flavor"] == "cpu-upgrade"
+    assert server["timeout"] == client["timeout"] == "1.5h"
+    s, c = server["command"][-1], client["command"][-1]
+    assert "vllm serve Qwen/Qwen3-4B-Instruct-2507" in s and "--tool-call-parser hermes" in s
+    assert '--api-key "$OPENAI_API_KEY"' in s and "--lora-modules gst=me/gst-sft" in s
+    assert server["secrets"]["OPENAI_API_KEY"] == client["secrets"]["OPENAI_API_KEY"] == "k3y"
+    assert "python examples/gst/eval_gst.py" in c and "--adapter gst" not in c
+    assert "--base_url http://${HF_NETWORK_GROUP_PREFIX}rollout:8000/v1" in c
+    assert "--env gst_cycle" in c and "--env gst_law_qa" in c and "--runs 3" in c and "--model gst" in c
+    for env in ("gst_cycle", "gst_law_qa"):
+        assert (
+            f"hf upload me/gst-eval-results /workspace/{env}.json base/{env}.json --repo-type dataset --private" in c
+        )
+    base_server, base_client = eval_jobs(
+        model="Qwen/Qwen3-4B-Instruct-2507", adapter=None, envs=("gst_filing",), runs=1,
+        code_revision="abc", owner="me", hours=1, group="g", api_key="k", result_name="r",
+    )  # fmt: skip
+    assert "--lora-modules" not in base_server["command"][-1]
+    assert "--model Qwen/Qwen3-4B-Instruct-2507" in base_client["command"][-1]
+
+
+class _PairApi(_FakeApi):
+    def __init__(self, client_stage="COMPLETED"):
+        super().__init__()
+        self.client_stage, self.cancelled = client_stage, []
+
+    def run_job(self, **spec):
+        self.started.append(spec)
+        return SimpleNamespace(id=f"job{len(self.started)}", url="u")
+
+    def inspect_job(self, job_id):
+        self.polls = getattr(self, "polls", 0) + 1
+        assert self.polls < 20, "the server job was never cancelled"
+        stage = self.client_stage if job_id == "job2" else ("CANCELED" if job_id in self.cancelled else "RUNNING")
+        return SimpleNamespace(
+            status=SimpleNamespace(stage=stage, message="boom"), durations=SimpleNamespace(total_secs=1800)
+        )
+
+    def cancel_job(self, job_id):
+        self.cancelled.append(job_id)
+
+
+def _pair_budget(tmp_path):
+    cfg = tmp_path / "budget.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {"platforms": {"huggingface": {"credit_usd": 150, "rates_usd_per_hour": {"H200": 5.0, "CPU": 0.03}}}}
+        )
+    )
+    return Budget(cfg, tmp_path / "ledger.jsonl")
+
+
+@pytest.mark.parametrize("stage", ["COMPLETED", "ERROR"])
+def test_pair_stops_the_server_when_the_client_ends_and_settles_both(tmp_path, stage):
+    api, budget = _PairApi(client_stage=stage), _pair_budget(tmp_path)
+    server, client = eval_jobs(
+        model="Qwen/Qwen3-4B-Instruct-2507",
+        adapter=None,
+        envs=("gst_filing",),
+        runs=1,
+        code_revision="a",
+        owner="me",
+        hours=1,
+        group="g",
+        api_key="k",
+        result_name="r",
+    )
+    run = lambda: launch_pair(api, budget, "eval", server, client, poll_secs=0)  # noqa: E731
+    if stage == "COMPLETED":
+        run()
+    else:
+        with pytest.raises(RuntimeError, match="boom"):
+            run()
+    assert api.cancelled == ["job1"]
+    assert budget.spent("huggingface") == pytest.approx(0.5 * 5.0 + 0.5 * 0.03, abs=0.01)  # costs are kept to the cent
