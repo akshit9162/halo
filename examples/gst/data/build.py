@@ -42,6 +42,7 @@ from halo_gst.datasets import (  # noqa: E402
     gstr1_sft_row,
     import_prompt_rows,
     import_sft_row,
+    mixed_prompt_rows,
     prefile_prompt_rows,
     prefile_sft_row,
     prompt_rows,
@@ -72,6 +73,8 @@ SPLITS = {
     "recon-train": lambda: recon_prompt_rows(RECON_TRAIN_SEEDS),
     "recon-sft": lambda: [recon_sft_row(s) for s in RECON_SFT_SEEDS],
     "recon-eval": lambda: recon_prompt_rows(RECON_EVAL_SEEDS),
+    "mixed-train": lambda: mixed_prompt_rows(per_tier=3_000, split="train"),
+    "mixed-eval": lambda: mixed_prompt_rows(per_tier=50, split="eval"),
 }
 
 

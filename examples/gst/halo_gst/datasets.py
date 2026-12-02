@@ -6,7 +6,8 @@ disjoint, and gst-env's published held-out range (9000-9999) is kept out of trai
 
 import hashlib
 import json
-from collections.abc import Iterable
+import random
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from gst_env.cycle import SUMMARY_TOOL, TOOLS, CycleSession, generate_cycle_task
@@ -14,16 +15,35 @@ from gst_env.expert import Expert
 from gst_env.generator import generate_task
 from gst_env.tools import FilingSession
 
-from halo_gst.env import SYSTEM_PROMPT, build_registry, registry_from_specs
+from halo_gst.cycle_env import CYCLE_ENVIRONMENT_TYPE
+from halo_gst.env import ENVIRONMENT_TYPE, SYSTEM_PROMPT, build_registry, registry_from_specs
 from halo_gst.golden import golden_turns
+from halo_gst.gstr1_env import GSTR1_ENVIRONMENT_TYPE, Gstr1Session, generate_gstr1_task, golden_gstr1, gstr1_notes
 from halo_gst.gstr1_env import TOOLS as GSTR1_TOOLS
-from halo_gst.gstr1_env import Gstr1Session, generate_gstr1_task, golden_gstr1, gstr1_notes
+from halo_gst.import_env import (
+    IMPORT_ENVIRONMENT_TYPE,
+    ImportSession,
+    filing_notes,
+    generate_import_task,
+    golden_return,
+)
 from halo_gst.import_env import TOOLS as IMPORT_TOOLS
-from halo_gst.import_env import ImportSession, filing_notes, generate_import_task, golden_return
+from halo_gst.prefile_env import (
+    PREFILE_ENVIRONMENT_TYPE,
+    PrefileSession,
+    explain_mutation,
+    generate_prefile_task,
+    golden_corrections,
+)
 from halo_gst.prefile_env import TOOLS as PREFILE_TOOLS
-from halo_gst.prefile_env import PrefileSession, explain_mutation, generate_prefile_task, golden_corrections
+from halo_gst.recon_env import (
+    RECON_ENVIRONMENT_TYPE,
+    ReconSession,
+    generate_recon_task,
+    golden_reconciliation,
+    recon_notes,
+)
 from halo_gst.recon_env import TOOLS as RECON_TOOLS
-from halo_gst.recon_env import ReconSession, generate_recon_task, golden_reconciliation, recon_notes
 
 TRAIN_SEEDS = [*range(0, 9_000), *range(10_000, 51_000)]  # 50,000 seeds, gst-env's held-out 9000-9999 excluded
 SFT_SEEDS = range(0, 5_000)
@@ -331,3 +351,29 @@ def recon_sft_row(seed: int) -> dict[str, Any]:
         "seed": seed,
         "task_id": task.task_id,
     }
+
+
+# Each tier's train seeds, eval seeds and prompt rows, for the mixed tier's rows.
+TIER_ROWS: dict[str, tuple[Sequence[int], Sequence[int], Callable[[Iterable[int]], list[dict[str, Any]]]]] = {
+    ENVIRONMENT_TYPE: (TRAIN_SEEDS, EVAL_SEEDS, prompt_rows),
+    CYCLE_ENVIRONMENT_TYPE: (CYCLE_TRAIN_SEEDS, CYCLE_EVAL_SEEDS, cycle_prompt_rows),
+    PREFILE_ENVIRONMENT_TYPE: (PREFILE_TRAIN_SEEDS, PREFILE_EVAL_SEEDS, prefile_prompt_rows),
+    IMPORT_ENVIRONMENT_TYPE: (IMPORT_TRAIN_SEEDS, IMPORT_EVAL_SEEDS, import_prompt_rows),
+    GSTR1_ENVIRONMENT_TYPE: (GSTR1_TRAIN_SEEDS, GSTR1_EVAL_SEEDS, gstr1_prompt_rows),
+    RECON_ENVIRONMENT_TYPE: (RECON_TRAIN_SEEDS, RECON_EVAL_SEEDS, recon_prompt_rows),
+}
+
+
+def mixed_prompt_rows(per_tier: int, split: str) -> list[dict[str, Any]]:
+    """``per_tier`` rows from every tier, each stamped with its tier, in a fixed shuffled order. Train draws seeds at
+    random from each tier's train seeds; eval takes the first ``per_tier`` eval seeds, so a larger eval extends a
+    smaller one."""
+    if split not in ("train", "eval"):
+        raise ValueError(f"split must be train or eval, got {split!r}")
+    rng = random.Random(f"gst-mixed-{split}")
+    rows = []
+    for tier, (train, ev, build) in TIER_ROWS.items():
+        seeds = sorted(rng.sample(list(train), per_tier)) if split == "train" else list(ev)[:per_tier]
+        rows += [{**row, "tier": tier} for row in build(seeds)]
+    rng.shuffle(rows)
+    return rows
