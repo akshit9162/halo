@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parents[1])]  # halo_gst, and halo at the repo root
 
 from halo_gst.budget import Budget  # noqa: E402
 from halo_gst.datasets import HUB_USER  # noqa: E402
