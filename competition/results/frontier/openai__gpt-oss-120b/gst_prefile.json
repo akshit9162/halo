@@ -1,0 +1,78 @@
+{
+  "metric": "Pre-filing review pass rate (every wrong GSTR-3B cell corrected, nothing right broken)",
+  "env": "gst_prefile",
+  "model": "openai/gpt-oss-120b",
+  "pass_rate": 0.0,
+  "pass_ci95": [
+    0.0,
+    0.08762160245846368
+  ],
+  "n": 40,
+  "mean_reward": 0.071127275,
+  "runs": 1,
+  "per_run_pass_rate": [
+    0.0
+  ],
+  "by_difficulty": {
+    "prefile": {
+      "pass_rate": 0.0,
+      "pass_ci95": [
+        0.0,
+        0.08762160245846368
+      ],
+      "n": 40,
+      "mean_reward": 0.071127275
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1200000,
+    1200001,
+    1200002,
+    1200003,
+    1200004,
+    1200005,
+    1200006,
+    1200007,
+    1200008,
+    1200009,
+    1200010,
+    1200011,
+    1200012,
+    1200013,
+    1200014,
+    1200015,
+    1200016,
+    1200017,
+    1200018,
+    1200019,
+    1200020,
+    1200021,
+    1200022,
+    1200023,
+    1200024,
+    1200025,
+    1200026,
+    1200027,
+    1200028,
+    1200029,
+    1200030,
+    1200031,
+    1200032,
+    1200033,
+    1200034,
+    1200035,
+    1200036,
+    1200037,
+    1200038,
+    1200039
+  ],
+  "sampling_seeds": [
+    0
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 641.1,
+  "base_model": "openai/gpt-oss-120b",
+  "provider": "nebius",
+  "temperature_note": "0.7"
+}

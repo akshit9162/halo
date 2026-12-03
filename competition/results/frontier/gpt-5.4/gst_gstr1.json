@@ -1,0 +1,78 @@
+{
+  "metric": "GSTR-1 pass rate from the sales register (every table cell exact, Rs 1 tolerance, counts exact)",
+  "env": "gst_gstr1",
+  "model": "gpt-5.4",
+  "pass_rate": 0.25,
+  "pass_ci95": [
+    0.1418711857438798,
+    0.40193961548535195
+  ],
+  "n": 40,
+  "mean_reward": 0.94542235,
+  "runs": 1,
+  "per_run_pass_rate": [
+    0.25
+  ],
+  "by_difficulty": {
+    "gstr1": {
+      "pass_rate": 0.25,
+      "pass_ci95": [
+        0.1418711857438798,
+        0.40193961548535195
+      ],
+      "n": 40,
+      "mean_reward": 0.94542235
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1400000,
+    1400001,
+    1400002,
+    1400003,
+    1400004,
+    1400005,
+    1400006,
+    1400007,
+    1400008,
+    1400009,
+    1400010,
+    1400011,
+    1400012,
+    1400013,
+    1400014,
+    1400015,
+    1400016,
+    1400017,
+    1400018,
+    1400019,
+    1400020,
+    1400021,
+    1400022,
+    1400023,
+    1400024,
+    1400025,
+    1400026,
+    1400027,
+    1400028,
+    1400029,
+    1400030,
+    1400031,
+    1400032,
+    1400033,
+    1400034,
+    1400035,
+    1400036,
+    1400037,
+    1400038,
+    1400039
+  ],
+  "sampling_seeds": [
+    0
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 59.4,
+  "base_model": "gpt-5.4",
+  "provider": "openai",
+  "temperature_note": "provider default (reasoning model)"
+}

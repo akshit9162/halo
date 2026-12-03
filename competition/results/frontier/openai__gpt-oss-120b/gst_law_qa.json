@@ -1,0 +1,78 @@
+{
+  "metric": "GST law answer rate with the deciding provision cited (CGST/IGST Acts, CGST Rules, current text)",
+  "env": "gst_law_qa",
+  "model": "openai/gpt-oss-120b",
+  "pass_rate": 0.9,
+  "pass_ci95": [
+    0.7694822464406407,
+    0.9604204715925885
+  ],
+  "n": 40,
+  "mean_reward": 0.9075,
+  "runs": 1,
+  "per_run_pass_rate": [
+    0.9
+  ],
+  "by_difficulty": {
+    "law": {
+      "pass_rate": 0.9,
+      "pass_ci95": [
+        0.7694822464406407,
+        0.9604204715925885
+      ],
+      "n": 40,
+      "mean_reward": 0.9075
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1600001,
+    1600010,
+    1600021,
+    1600025,
+    1600028,
+    1600039,
+    1600045,
+    1600048,
+    1600068,
+    1600070,
+    1600107,
+    1600109,
+    1600116,
+    1600120,
+    1600121,
+    1600130,
+    1600135,
+    1600150,
+    1600164,
+    1600168,
+    1600177,
+    1600202,
+    1600212,
+    1600214,
+    1600220,
+    1600226,
+    1600231,
+    1600232,
+    1600233,
+    1600239,
+    1600241,
+    1600245,
+    1600250,
+    1600275,
+    1600277,
+    1600280,
+    1600292,
+    1600299,
+    1600302,
+    1600308
+  ],
+  "sampling_seeds": [
+    0
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 20.2,
+  "base_model": "openai/gpt-oss-120b",
+  "provider": "nebius",
+  "temperature_note": "0.7"
+}

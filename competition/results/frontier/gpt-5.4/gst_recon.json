@@ -1,0 +1,78 @@
+{
+  "metric": "GSTR-2B reconciliation pass rate (every document status and IMS action, missing list and credit at risk)",
+  "env": "gst_recon",
+  "model": "gpt-5.4",
+  "pass_rate": 0.85,
+  "pass_ci95": [
+    0.7092767550401498,
+    0.9293881232389256
+  ],
+  "n": 40,
+  "mean_reward": 0.95098215,
+  "runs": 1,
+  "per_run_pass_rate": [
+    0.85
+  ],
+  "by_difficulty": {
+    "recon": {
+      "pass_rate": 0.85,
+      "pass_ci95": [
+        0.7092767550401498,
+        0.9293881232389256
+      ],
+      "n": 40,
+      "mean_reward": 0.95098215
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1500000,
+    1500001,
+    1500002,
+    1500003,
+    1500004,
+    1500005,
+    1500006,
+    1500007,
+    1500008,
+    1500009,
+    1500010,
+    1500011,
+    1500012,
+    1500013,
+    1500014,
+    1500015,
+    1500016,
+    1500017,
+    1500018,
+    1500019,
+    1500020,
+    1500021,
+    1500022,
+    1500023,
+    1500024,
+    1500025,
+    1500026,
+    1500027,
+    1500028,
+    1500029,
+    1500030,
+    1500031,
+    1500032,
+    1500033,
+    1500034,
+    1500035,
+    1500036,
+    1500037,
+    1500038,
+    1500039
+  ],
+  "sampling_seeds": [
+    0
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 20.1,
+  "base_model": "gpt-5.4",
+  "provider": "openai",
+  "temperature_note": "provider default (reasoning model)"
+}

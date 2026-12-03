@@ -1,0 +1,6 @@
+{
+  "requests": 1083,
+  "prompt_tokens": 2502900,
+  "completion_tokens": 228582,
+  "cached_prompt_tokens": 777600
+}

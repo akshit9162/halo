@@ -1,0 +1,65 @@
+{
+  "metric": "GST monthly cycle pass rate (GSTR-1, IMS, GSTR-3B and client message all correct)",
+  "env": "gst_cycle",
+  "model": "gst",
+  "pass_rate": 0.11,
+  "pass_ci95": [
+    0.07377244436816724,
+    0.16092691043362384
+  ],
+  "pass_ci95_episodes": [
+    0.08740186458800395,
+    0.13756026228046583
+  ],
+  "n": 200,
+  "mean_reward": 0.5727988333333334,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.11,
+    0.105,
+    0.115
+  ],
+  "by_difficulty": {
+    "client_summary": {
+      "pass_rate": 0.07666666666666666,
+      "pass_ci95": [
+        0.03881105889907838,
+        0.14584343672533848
+      ],
+      "pass_ci95_episodes": [
+        0.05162761162594241,
+        0.11241010417757448
+      ],
+      "n": 300,
+      "mean_reward": 0.5186606666666667
+    },
+    "no_summary": {
+      "pass_rate": 0.14333333333333334,
+      "pass_ci95": [
+        0.08785103726248253,
+        0.22520432519273484
+      ],
+      "pass_ci95_episodes": [
+        0.10818474208123337,
+        0.1875005775327533
+      ],
+      "n": 300,
+      "mean_reward": 0.626937
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1100000,
+    1100200
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 442.8,
+  "mean_process_score": 0.9932297658862876,
+  "base_model": "akshitgupta9162/gst-qwen3-4b-sft-merged",
+  "adapter": "akshitgupta9162/gst-qwen3-4b-grpo"
+}
