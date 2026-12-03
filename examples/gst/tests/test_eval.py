@@ -275,3 +275,31 @@ def test_a_refused_key_fails_at_once_instead_of_waiting_out_the_timeout(monkeypa
     monkeypatch.setattr(eval_gst.time, "sleep", lambda s: pytest.fail("waited on a 401"))
     with pytest.raises(SystemExit, match="401"):
         eval_gst._wait_ready("http://rollout:8000/v1", None, timeout=600)
+
+
+def test_env_all_scores_every_tier_on_one_server_and_summarizes(monkeypatch, tmp_path):
+    eval_gst, scored = _eval_script(), []
+    rates = {env: i / 10 for i, env in enumerate(ENVIRONMENTS)}
+
+    async def fake_evaluate(client, *, model, seeds, env, **kwargs):
+        scored.append((env, seeds))
+        return {"env": env, "pass_rate": rates[env], "pass_ci95": [0, 1], "mean_reward": 2 * rates[env],
+                "n": len(seeds), "runs": 3, "errors": 0, "wall_seconds": 1.0}  # fmt: skip
+
+    monkeypatch.setattr(eval_gst, "evaluate", fake_evaluate)
+    monkeypatch.setattr(eval_gst, "_wait_ready", lambda *a, **k: None)
+    monkeypatch.setattr(eval_gst, "_serve", lambda args: pytest.fail("--base_url given, nothing to start"))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["eval_gst.py", "--model", "m", "--env", "all", "--base_url", "http://x/v1", "--out", str(tmp_path)],
+    )
+    eval_gst.main()
+    assert scored == [(env, DEFAULT_SEEDS[env]) for env in ENVIRONMENTS]
+    for env in ENVIRONMENTS:
+        assert json.loads((tmp_path / f"{env}.json").read_text())["pass_rate"] == rates[env]
+    summary = json.loads((tmp_path / "summary.json").read_text())
+    assert summary["tiers"] == list(ENVIRONMENTS)
+    assert summary["mean_pass_rate"] == pytest.approx(sum(rates.values()) / len(rates))
+    assert summary["mean_reward"] == pytest.approx(2 * sum(rates.values()) / len(rates))
+    assert summary["pass_rate"] == {env: rates[env] for env in ENVIRONMENTS}
