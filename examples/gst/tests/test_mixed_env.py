@@ -106,7 +106,7 @@ def test_mixed_rows_are_balanced_deterministic_and_use_each_tiers_own_seeds(spli
         assert r["seed"] in (train if split == "train" else ev)
 
 
-MIXED_EVAL_DIGEST = "3d7615581f80bcc4d30f935f131d8e6d815e460f7e3219d6ed9fe5d7b5bb0ab1"
+MIXED_EVAL_DIGEST = "2ebb98bd6f3ee520835fa60c0508fbc70536db3ae1e823710280967ee9af46e1"
 
 
 def test_mixed_eval_split_fixed():

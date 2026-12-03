@@ -8,6 +8,7 @@ import hashlib
 import json
 import random
 from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 from typing import Any
 
 from datasets import Dataset
@@ -78,7 +79,9 @@ SFT_REPOS = tuple(
     f"{HUB_USER}/{name}-sft"
     for name in ("gst3b", "gst-cycle", "gst-prefile", "gst-import", "gst-gstr1", "gst-recon", "gst-law")
 )  # the worked examples of every tier, as data/build.py pushes them
-LAW_EVAL_SEEDS = range(1_600_000, 1_600_200)
+# Law questions repeat across seeds (a few templates), so the eval keeps only questions no train seed asks:
+# held_out_law_seeds() derives the list, and the file caches it (deriving it costs seconds).
+LAW_EVAL_SEEDS = tuple(json.loads(Path(__file__).with_name("law_eval_seeds.json").read_text()))
 # Fresh items for the judges' contamination check: never built into any split here.
 FRESH_SEED_START = 2_000_000
 
@@ -367,6 +370,20 @@ def recon_sft_row(seed: int) -> dict[str, Any]:
 
 def law_prompt_rows(seeds: Iterable[int]) -> list[dict[str, Any]]:
     return [{"prompt": LawSession(generate_law_task(seed)).instructions(), "seed": seed} for seed in seeds]
+
+
+def held_out_law_seeds(n: int = 200, start: int = 1_600_000) -> tuple[int, ...]:
+    """The first ``n`` seeds from ``start`` whose question no train seed asks, no two asking the same question."""
+    seen = {row["prompt"] for row in law_prompt_rows(LAW_TRAIN_SEEDS)}
+    seeds: list[int] = []
+    seed = start
+    while len(seeds) < n:
+        prompt = law_prompt_rows([seed])[0]["prompt"]
+        if prompt not in seen:
+            seen.add(prompt)
+            seeds.append(seed)
+        seed += 1
+    return tuple(seeds)
 
 
 def law_sft_row(seed: int) -> dict[str, Any]:

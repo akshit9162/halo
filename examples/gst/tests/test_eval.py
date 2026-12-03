@@ -14,8 +14,8 @@ from gst_env.cycle import generate_cycle_task
 from gst_env.expert import Expert
 from gst_env.generator import generate_task
 from gst_env.solver import solve
-from halo_gst.datasets import cycle_client_summary, difficulty_for
-from halo_gst.evaluate import evaluate, parse_seeds
+from halo_gst.datasets import TIER_ROWS, cycle_client_summary, difficulty_for
+from halo_gst.evaluate import DEFAULT_SEEDS, ENVIRONMENTS, evaluate, parse_seeds
 from halo_gst.gstr1_env import generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import generate_import_task, golden_return
 from halo_gst.law_env import generate_law_task, law_row
@@ -77,6 +77,10 @@ def _run(answer, seeds, runs=2, seed=0):
     client = ScriptedClient(answer, seeds)
     out = asyncio.run(evaluate(client, model="scripted", seeds=seeds, runs=runs, seed=seed))
     return out, client
+
+
+def test_default_seeds_are_each_tiers_eval_split():
+    assert {env: TIER_ROWS[env][1] for env in ENVIRONMENTS} == DEFAULT_SEEDS
 
 
 def test_parse_seeds():

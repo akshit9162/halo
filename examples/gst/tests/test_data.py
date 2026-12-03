@@ -32,6 +32,7 @@ from halo_gst.datasets import (
     difficulty_for,
     gstr1_prompt_rows,
     gstr1_sft_row,
+    held_out_law_seeds,
     import_prompt_rows,
     import_sft_row,
     law_prompt_rows,
@@ -354,8 +355,23 @@ def test_law_splits_are_disjoint():
     assert set(LAW_SFT_SEEDS) <= train and not train & ev
 
 
-LAW_EVAL_DIGEST = "0d73cadc92fad5b7c2ea62c7bff94c0df4d1018d34e64829a84d7073a1a6c1e0"
-LAW_EVAL_TASK_DIGEST = "64d7aa3bbbcc6306c8742f6cd588606d93a7d57d58eb3446676303b10ac162ba"
+def _law_prompts(seeds):
+    return [row["prompt"] for row in law_prompt_rows(seeds)]
+
+
+def test_no_law_eval_question_appears_in_training():
+    # law questions come from a few templates, so disjoint seeds still repeat questions word for word
+    eval_prompts = _law_prompts(LAW_EVAL_SEEDS)
+    assert len(eval_prompts) == len(set(eval_prompts)) == 200
+    assert not set(eval_prompts) & set(_law_prompts(LAW_TRAIN_SEEDS))
+
+
+def test_law_eval_seeds_file_is_its_derivation():
+    assert held_out_law_seeds() == LAW_EVAL_SEEDS
+
+
+LAW_EVAL_DIGEST = "4504ab6653385f2d4a31745df7c57c816c38f50918b788b7aaa339ec52826e09"
+LAW_EVAL_TASK_DIGEST = "cf6427b4ce3fc1fed45c24df9500d740c085aeb5a2ca0cb4e754c136f5682ff5"
 
 
 def test_law_eval_split_fixed():

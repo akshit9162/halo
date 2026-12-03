@@ -54,7 +54,14 @@ def eval_client(base_url: str, api_key: str, served: str, env: str, seeds: str, 
 
     client = AsyncOpenAI(base_url=f"{base_url}/v1", api_key=api_key)
     return asyncio.run(
-        evaluate(client, model=served, seeds=parse_seeds(seeds or DEFAULT_SEEDS[env]), runs=runs, seed=seed, env=env)
+        evaluate(
+            client,
+            model=served,
+            seeds=parse_seeds(seeds) if seeds else DEFAULT_SEEDS[env],
+            runs=runs,
+            seed=seed,
+            env=env,
+        )
     )
 
 

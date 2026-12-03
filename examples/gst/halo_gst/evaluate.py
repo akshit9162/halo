@@ -1,6 +1,7 @@
 """GSTR-3B pass rate on fresh seeds through Halo's own eval episode loop (the training rollout's parser and turns)."""
 
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from gst_env.stats import wilson
@@ -9,6 +10,7 @@ from halo.environments.rollout_config import RolloutConfig
 from halo.environments.rollouts.eval_runner import collect_results
 from halo_gst.cycle_env import GstCycleEnvironment
 from halo_gst.datasets import (
+    TIER_ROWS,
     cycle_prompt_rows,
     gstr1_prompt_rows,
     import_prompt_rows,
@@ -54,15 +56,7 @@ def _rate(passed: int, n: int) -> dict[str, Any]:
 
 
 ENVIRONMENTS = ("gst_filing", "gst_cycle", "gst_prefile", "gst_import", "gst_gstr1", "gst_recon", "gst_law_qa")
-DEFAULT_SEEDS = {
-    "gst_filing": "1000000:1000300",
-    "gst_cycle": "1100000:1100200",
-    "gst_prefile": "1200000:1200200",
-    "gst_import": "1300000:1300200",
-    "gst_gstr1": "1400000:1400200",
-    "gst_recon": "1500000:1500200",
-    "gst_law_qa": "1600000:1600200",
-}
+DEFAULT_SEEDS: dict[str, Sequence[int]] = {env: TIER_ROWS[env][1] for env in ENVIRONMENTS}
 METRICS = {
     "gst_filing": METRIC,
     "gst_cycle": "GST monthly cycle pass rate (GSTR-1, IMS, GSTR-3B and client message all correct)",
@@ -74,7 +68,7 @@ METRICS = {
 }
 
 
-def _batches(env: str, seeds: range | list[int], max_turns: int | None) -> list[tuple[Any, list[dict[str, Any]]]]:
+def _batches(env: str, seeds: Sequence[int], max_turns: int | None) -> list[tuple[Any, list[dict[str, Any]]]]:
     """``(environment, examples)`` pairs: the cycle tier's two variants take different tool sets, so one each."""
     turns = {"max_turns": max_turns} if max_turns else {}
     if env == "gst_filing":
@@ -133,7 +127,7 @@ async def evaluate(
     client: Any,
     *,
     model: str,
-    seeds: range | list[int],
+    seeds: Sequence[int],
     runs: int = 3,
     seed: int = 0,
     env: str = "gst_filing",
@@ -179,7 +173,7 @@ async def evaluate(
         "per_run_pass_rate": per_run,
         "by_difficulty": {d: summary([x for x in samples if x[0] == d]) for d in sorted({g for g, _ in samples})},
         "errors": sum(1 for _, s in samples if s.get("success") is None or "error" in s),
-        "seeds": [min(seeds), max(seeds) + 1] if n else [],
+        "seeds": ([seeds.start, seeds.stop] if isinstance(seeds, range) else list(seeds)) if n else [],
         "sampling_seeds": list(range(seed, seed + runs)),
         "temperature": temperature,
         "wall_seconds": round(time.monotonic() - started, 1),

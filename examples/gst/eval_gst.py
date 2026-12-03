@@ -63,7 +63,9 @@ def _wait_ready(base_url: str, server: subprocess.Popen | None, timeout: float) 
         if status == 200:
             return
         if status in (401, 403):
-            raise SystemExit(f"{base_url} refused the key (HTTP {status}): set OPENAI_API_KEY to the server's --api-key")
+            raise SystemExit(
+                f"{base_url} refused the key (HTTP {status}): set OPENAI_API_KEY to the server's --api-key"
+            )
         time.sleep(5)
     raise SystemExit(f"no server answered at {base_url} within {timeout:.0f}s")
 
@@ -99,7 +101,7 @@ def main() -> None:
         served = ADAPTER_NAME if (args.adapter and server is not None) else (args.adapter or args.model)
         result = asyncio.run(
             evaluate(
-                client, model=served, seeds=parse_seeds(args.seeds or DEFAULT_SEEDS[args.env]),
+                client, model=served, seeds=parse_seeds(args.seeds) if args.seeds else DEFAULT_SEEDS[args.env],
                 env=args.env, runs=args.runs, seed=args.seed,
                 temperature=args.temperature, max_tokens=args.max_tokens, max_turns=args.max_turns,
                 max_workers=args.max_workers,
