@@ -54,11 +54,11 @@ base_commit: "a7d02b5d56f41fd53ab51a26f8fa7770c5405388"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python examples/gst/eval_gst.py --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft --env all --out /tmp/gst-eval-sft"       # ONE command that reproduces your result
+  command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft"       # ONE command that reproduces your result
   config: "examples/gst/recipes/qwen3-4b-sft.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 36     # how long the command takes on that hardware
+  minutes: 35     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,25 +68,25 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: "mean pass rate over seven GST tiers (each task passes only if every graded field is right)"        # what you measured, for example "tokens per second per GPU" or "task success"
+  metric: "mean pass rate over six held-out GST tiers (each task passes only if every graded field is right); the law tier is reported outside the mean"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction of tasks"
-  baseline: 0.006    # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.321       # the same WITH it
+  baseline: 0.001    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.211       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 0
-  conditions: "vLLM on one H200, temperature 0.7, 4096 tokens a turn, sampling seeds 0-2 over 300 filing and 200 tasks in each other tier; 95% Wilson intervals over tasks x runs in each tier's JSON"    # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "vLLM on one H200, temperature 0.7, 4096 tokens a turn, sampling seeds 0-2 over 300 filing and 200 tasks in each other tier; 95% Wilson intervals over tasks (a task's runs counted as one) in each tier's JSON, over tasks x runs as pass_ci95_episodes"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-    - {label: "gst_filing (GSTR-3B), 300 tasks", baseline: 0.002, value: 0.000}
-    - {label: "gst_cycle (monthly cycle), 200 tasks", baseline: 0.000, value: 0.123}
+    - {label: "gst_filing (GSTR-3B), 300 tasks", baseline: 0.001, value: 0.000}
+    - {label: "gst_cycle (monthly cycle), 200 tasks", baseline: 0.000, value: 0.128}
     - {label: "gst_prefile (pre-filing check), 200 tasks", baseline: 0.000, value: 0.000}
     - {label: "gst_import (portal/Tally import), 200 tasks", baseline: 0.000, value: 0.000}
-    - {label: "gst_gstr1 (GSTR-1), 200 tasks", baseline: 0.000, value: 0.215}
-    - {label: "gst_recon (ITC reconciliation), 200 tasks", baseline: 0.010, value: 0.907}
-    - {label: "gst_law_qa (held-out questions), 200 tasks", baseline: 0.028, value: 1.000}
+    - {label: "gst_gstr1 (GSTR-1), 200 tasks", baseline: 0.000, value: 0.225}
+    - {label: "gst_recon (ITC reconciliation), 200 tasks", baseline: 0.003, value: 0.912}
+    - {label: "gst_law_qa (in-distribution, outside the mean), 200 tasks", baseline: 0.045, value: 1.000}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -112,12 +112,12 @@ finetune:
   checkpoint: "akshitgupta9162/gst-qwen3-4b-sft"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "examples/gst/recipes/qwen3-4b-sft.yaml"            # path of the Halo config you trained with
-  command: "python scripts/training/sft.py examples/gst/recipes/qwen3-4b-sft.yaml --report_to=none"           # the training command you ran. Its seed goes in result.seed.
+  command: "python scripts/training/sft.py examples/gst/recipes/qwen3-4b-sft.yaml --report_to=none --output_dir=/workspace/out"           # the training command you ran. Its seed goes in result.seed.
   dataset: "akshitgupta9162/gst3b-sft and the six tier sets examples/gst/recipes/qwen3-4b-sft.yaml lists"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "examples/gst/data/build.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python examples/gst/eval_gst.py --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft --env all --out /tmp/gst-eval-sft"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: "generated from seeds by examples/gst/halo_gst (each tier's eval split, no dataset download); the same prompts as akshitgupta9162/gst-mixed-eval"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "generated from seeds by examples/gst/halo_gst (each tier's eval split, no dataset download); the first 50 eval tasks of each tier are also published as akshitgupta9162/gst-mixed-eval"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -165,7 +165,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
 artifacts: []       # paths with logs, traces or profiles
 agents:          # coding agents used: - {name: "Claude Code", model: "..."}
   - {name: "Claude Code", model: "claude-opus-5-5"}
-notes: "The training data is written by a scripted expert (code, no model), so generated_with is empty. The law tier draws its questions from about ten templates; its eval holds questions no training prompt contains, so it measures generalisation to new facts within those templates, not to new rule types. An earlier law eval split overlapped the training prompts and is not reported."           # free form: anything else the judges should know
+notes: "The training data is written by a scripted expert (code, no model), so generated_with is empty. Eval tasks use seeds no training row uses; a task's content (invoices, registers, portal files) is generated from its seed and reaches the model in tool responses, so the prompts of all tiers look alike by design (test_no_eval_task_content_in_train checks the content). The law tier is the exception: its eval questions cover 3 of its 9 templates and differ from training questions only in dates and amounts, so it is reported as an in-distribution check and left out of the headline mean. eval.sh needs Docker and one GPU: vLLM runs in Halo's vLLM image, the eval in the Halo image; with a server already up, python examples/gst/eval_gst.py --model <model> [--adapter <id>] --env all --out <dir> reads VLLM_SERVER_URL, and --print_serve_command prints the vLLM launch command."           # free form: anything else the judges should know
 limitations: "Filing, pre-filing and import stay at 0 passes after SFT (filing's mean reward rises, its pass rate does not). Training and eval use generated tasks, not real taxpayer data. Not tested: other base models, full fine-tuning, real GSTN portal exports."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
