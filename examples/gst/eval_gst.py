@@ -88,8 +88,12 @@ def main() -> None:
             tensor_parallel_size=args.tensor_parallel_size, max_lora_rank=args.max_lora_rank,
         )) + "\n")  # fmt: skip
         return
+    if not args.base_url and os.environ.get("VLLM_SERVER_URL"):  # Halo's form: the server root, without /v1
+        args.base_url = os.environ["VLLM_SERVER_URL"].rstrip("/") + "/v1"
     if not args.base_url:
-        raise SystemExit("no --base_url: run bash examples/gst/eval.sh, which starts the vLLM server and scores")
+        raise SystemExit(
+            "no --base_url or VLLM_SERVER_URL: run bash examples/gst/eval.sh, which starts the vLLM server and scores"
+        )
     envs = ENVIRONMENTS if args.env == "all" else (args.env,)
     results = {}
     _wait_ready(args.base_url, args.ready_timeout)

@@ -460,3 +460,20 @@ def test_eval_sh_serves_scores_and_always_removes_the_server(tmp_path, eval_exit
     )
     assert "--base_url http://localhost:8000/v1" in calls[2] and "--limit 2" in calls[2] and "--env all" in calls[2]
     assert calls[3].startswith("rm -f")
+
+
+def test_vllm_server_url_names_the_server_when_no_base_url_is_given(monkeypatch, tmp_path):
+    eval_gst, ready = _eval_script(), []
+
+    async def fake_evaluate(client, *, model, seeds, env, **kwargs):
+        return {"env": env, "pass_rate": 0.0, "pass_ci95": [0, 1], "mean_reward": 0.0, "n": 1, "runs": 1,
+                "errors": 0, "wall_seconds": 1.0}  # fmt: skip
+
+    monkeypatch.setattr(eval_gst, "evaluate", fake_evaluate)
+    monkeypatch.setattr(eval_gst, "_wait_ready", lambda url, timeout: ready.append(url))
+    monkeypatch.setenv("VLLM_SERVER_URL", "http://rollout:8000/")  # Halo's form: the server root
+    monkeypatch.setattr(
+        sys, "argv", ["eval_gst.py", "--model", "m", "--env", "gst_recon", "--out", str(tmp_path / "r")]
+    )
+    eval_gst.main()
+    assert ready == ["http://rollout:8000/v1"]
