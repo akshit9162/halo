@@ -82,6 +82,7 @@ def main() -> None:
         help="which tier to score; all scores every tier on its eval split into --out/<tier>.json and summary.json",
     )  # fmt: skip
     p.add_argument("--seeds", default=None, help="lo:hi, half-open (default: the tier's eval split)")
+    p.add_argument("--limit", type=int, default=None, help="score only the first N tasks of each tier's eval split")
     p.add_argument("--runs", type=int, default=3, help="sampling runs over every seed")
     p.add_argument("--seed", type=int, default=0, help="first sampling seed; run k uses seed+k")
     p.add_argument("--temperature", type=float, default=0.7)
@@ -112,6 +113,7 @@ def main() -> None:
         served = ADAPTER_NAME if (args.adapter and server is not None) else (args.adapter or args.model)
         for env in envs:
             seeds = parse_seeds(args.seeds) if args.seeds else DEFAULT_SEEDS[env]
+            seeds = seeds[: args.limit] if args.limit else seeds
             episodes: list[dict] | None = [] if args.save_trajectories else None
             results[env] = asyncio.run(
                 evaluate(

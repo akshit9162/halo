@@ -347,3 +347,22 @@ def test_save_trajectories_writes_gzipped_jsonl_beside_each_result(monkeypatch, 
     with gzip.open(tmp_path / "law.trajectories.jsonl.gz", "rt") as f:
         rows = [json.loads(line) for line in f]
     assert rows == [{"env": "gst_law_qa", "run": 0, "task": 1, "messages": [{"role": "user", "content": "hi"}]}]
+
+
+def test_limit_takes_the_first_tasks_of_each_tiers_own_eval_split(monkeypatch, tmp_path):
+    eval_gst, scored = _eval_script(), {}
+
+    async def fake_evaluate(client, *, env, seeds, **kwargs):
+        scored[env] = list(seeds)
+        return {"env": env, "pass_rate": 0.0, "pass_ci95": [0, 1], "mean_reward": 0.0, "n": len(seeds), "runs": 1,
+                "errors": 0, "wall_seconds": 1.0}  # fmt: skip
+
+    monkeypatch.setattr(eval_gst, "evaluate", fake_evaluate)
+    monkeypatch.setattr(eval_gst, "_wait_ready", lambda *a, **k: None)
+    monkeypatch.setattr(
+        sys, "argv",
+        ["eval_gst.py", "--model", "m", "--env", "all", "--limit", "2", "--base_url", "http://x/v1", "--out",
+         str(tmp_path)],
+    )  # fmt: skip
+    eval_gst.main()
+    assert scored == {env: list(DEFAULT_SEEDS[env])[:2] for env in ENVIRONMENTS}
