@@ -1,0 +1,51 @@
+{
+  "metric": "GSTR-3B pass rate from portal JSON and Tally exports (every checked cell exact, Rs 1 tolerance)",
+  "env": "gst_import",
+  "model": "gst",
+  "pass_rate": 0.0,
+  "pass_ci95": [
+    0.0,
+    0.018845326668962936
+  ],
+  "pass_ci95_episodes": [
+    4.336808689942018e-19,
+    0.006361701113422819
+  ],
+  "n": 200,
+  "mean_reward": 0.5728095066666666,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "by_difficulty": {
+    "import": {
+      "pass_rate": 0.0,
+      "pass_ci95": [
+        0.0,
+        0.018845326668962936
+      ],
+      "pass_ci95_episodes": [
+        4.336808689942018e-19,
+        0.006361701113422819
+      ],
+      "n": 600,
+      "mean_reward": 0.5728095066666666
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1300000,
+    1300200
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 426.3,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter": "akshitgupta9162/gst-qwen3-4b-sft"
+}

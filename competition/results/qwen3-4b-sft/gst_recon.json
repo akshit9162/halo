@@ -1,0 +1,51 @@
+{
+  "metric": "GSTR-2B reconciliation pass rate (every document status and IMS action, missing list and credit at risk)",
+  "env": "gst_recon",
+  "model": "gst",
+  "pass_rate": 0.9116666666666666,
+  "pass_ci95": [
+    0.8641870037141259,
+    0.9436303439950944
+  ],
+  "pass_ci95_episodes": [
+    0.8862624648917775,
+    0.9318330678581709
+  ],
+  "n": 200,
+  "mean_reward": 0.9741388966666666,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.91,
+    0.885,
+    0.94
+  ],
+  "by_difficulty": {
+    "recon": {
+      "pass_rate": 0.9116666666666666,
+      "pass_ci95": [
+        0.8641870037141259,
+        0.9436303439950944
+      ],
+      "pass_ci95_episodes": [
+        0.8862624648917775,
+        0.9318330678581709
+      ],
+      "n": 600,
+      "mean_reward": 0.9741388966666666
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1500000,
+    1500200
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 195.3,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter": "akshitgupta9162/gst-qwen3-4b-sft"
+}

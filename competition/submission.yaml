@@ -162,7 +162,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
+artifacts: ["competition/results"]       # paths with logs, traces or profiles
 agents:          # coding agents used: - {name: "Claude Code", model: "..."}
   - {name: "Claude Code", model: "claude-opus-5-5"}
 notes: "The training data is written by a scripted expert (code, no model), so generated_with is empty. Eval tasks use seeds no training row uses; a task's content (invoices, registers, portal files) is generated from its seed and reaches the model in tool responses, so the prompts of all tiers look alike by design (test_no_eval_task_content_in_train checks the content). The law tier is the exception: its eval questions cover 3 of its 9 templates and differ from training questions only in dates and amounts, so it is reported as an in-distribution check and left out of the headline mean. eval.sh needs Docker and one GPU: vLLM runs in Halo's vLLM image, the eval in the Halo image; with a server already up, python examples/gst/eval_gst.py --model <model> [--adapter <id>] --env all --out <dir> reads VLLM_SERVER_URL, and --print_serve_command prints the vLLM launch command."           # free form: anything else the judges should know

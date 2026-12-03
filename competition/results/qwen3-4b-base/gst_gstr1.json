@@ -1,0 +1,51 @@
+{
+  "metric": "GSTR-1 pass rate from the sales register (every table cell exact, Rs 1 tolerance, counts exact)",
+  "env": "gst_gstr1",
+  "model": "Qwen/Qwen3-4B-Instruct-2507",
+  "pass_rate": 0.0,
+  "pass_ci95": [
+    0.0,
+    0.018845326668962936
+  ],
+  "pass_ci95_episodes": [
+    4.336808689942018e-19,
+    0.006361701113422819
+  ],
+  "n": 200,
+  "mean_reward": 0.017661053333333333,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "by_difficulty": {
+    "gstr1": {
+      "pass_rate": 0.0,
+      "pass_ci95": [
+        0.0,
+        0.018845326668962936
+      ],
+      "pass_ci95_episodes": [
+        4.336808689942018e-19,
+        0.006361701113422819
+      ],
+      "n": 600,
+      "mean_reward": 0.017661053333333333
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1400000,
+    1400200
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 676.4,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter": null
+}

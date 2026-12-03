@@ -1,0 +1,77 @@
+{
+  "metric": "GSTR-3B pass rate (all 13 fields exact, \u20b91 tolerance)",
+  "env": "gst_filing",
+  "model": "Qwen/Qwen3-4B-Instruct-2507",
+  "pass_rate": 0.0011111111111111111,
+  "pass_ci95": [
+    8.261620427535248e-05,
+    0.014754481947375801
+  ],
+  "pass_ci95_episodes": [
+    0.0001961653259096299,
+    0.006266758922471386
+  ],
+  "n": 300,
+  "mean_reward": 0.0031494444444444443,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.0033333333333333335,
+    0.0,
+    0.0
+  ],
+  "by_difficulty": {
+    "easy": {
+      "pass_rate": 0.005555555555555556,
+      "pass_ci95": [
+        0.00041319872028416915,
+        0.07020118928022936
+      ],
+      "pass_ci95_episodes": [
+        0.0009813660563752335,
+        0.03079307109638775
+      ],
+      "n": 180,
+      "mean_reward": 0.014444444444444446
+    },
+    "hard": {
+      "pass_rate": 0.0,
+      "pass_ci95": [
+        0.0,
+        0.03101916689287469
+      ],
+      "pass_ci95_episodes": [
+        0.0,
+        0.01055805705349616
+      ],
+      "n": 360,
+      "mean_reward": 0.00018527777777777775
+    },
+    "medium": {
+      "pass_rate": 0.0,
+      "pass_ci95": [
+        0.0,
+        0.03101916689287469
+      ],
+      "pass_ci95_episodes": [
+        0.0,
+        0.01055805705349616
+      ],
+      "n": 360,
+      "mean_reward": 0.0004661111111111111
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1000000,
+    1000300
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 219.6,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter": null
+}
