@@ -266,6 +266,15 @@ def test_grpo_recipe_trains_every_tier_from_the_sft_model():
     assert cfg["report_to"] == "none" and cfg["save_completions"] is True
 
 
+def test_grpo_recipe_trains_one_trimmed_episode_per_forward():
+    # Four episodes per forward padded to ~28k tokens with a full-vocab logits plane OOMed an H200 (139 GiB).
+    cfg = yaml.safe_load(GRPO_RECIPE.read_text())
+    assert cfg["per_device_train_batch_size"] == 1  # rows trimmed to their own span, no padded mask
+    assert cfg["use_chunked_grpo_logprobs"] is True  # no [rows, tokens, 151936] logits plane
+    episodes = cfg["per_device_train_batch_size"] * cfg["gradient_accumulation_steps"]
+    assert episodes == 32 and episodes % cfg["num_generations"] == 0
+
+
 def test_merge_job_folds_the_adapter_and_uploads_a_full_model():
     job = merge_job(adapter_repo="me/sft", out_repo="me/sft-merged", code_revision="r", hours=1)
     assert job["image"] == HALO_IMAGE and job["flavor"] == "cpu-upgrade"
