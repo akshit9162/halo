@@ -11,6 +11,7 @@ dataset; it downloads only the public model (and adapter).
 
 import argparse
 import asyncio
+import gzip
 import json
 import logging
 import os
@@ -94,6 +95,10 @@ def main() -> None:
     p.add_argument("--max_lora_rank", type=int, default=64)
     p.add_argument("--serve_args", default="", help="extra vLLM flags, space-separated")
     p.add_argument("--ready_timeout", type=float, default=1800.0)
+    p.add_argument(
+        "--save_trajectories", action="store_true",
+        help="also write every episode to <out>.trajectories.jsonl.gz beside each result",
+    )  # fmt: skip
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
@@ -107,17 +112,21 @@ def main() -> None:
         served = ADAPTER_NAME if (args.adapter and server is not None) else (args.adapter or args.model)
         for env in envs:
             seeds = parse_seeds(args.seeds) if args.seeds else DEFAULT_SEEDS[env]
+            episodes: list[dict] | None = [] if args.save_trajectories else None
             results[env] = asyncio.run(
                 evaluate(
                     client, model=served, seeds=seeds, env=env, runs=args.runs, seed=args.seed,
                     temperature=args.temperature, max_tokens=args.max_tokens, max_turns=args.max_turns,
-                    max_workers=args.max_workers,
+                    max_workers=args.max_workers, trajectories=episodes,
                 )
             )  # fmt: skip
             results[env].update({"base_model": args.model, "adapter": args.adapter})
             out = args.out / f"{env}.json" if args.env == "all" else args.out
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(results[env], indent=2))
+            if episodes is not None:
+                with gzip.open(out.with_suffix(".trajectories.jsonl.gz"), "wt") as f:
+                    f.writelines(json.dumps(e, default=str) + "\n" for e in episodes)
             r = results[env]
             logger.info(
                 "%s %s: pass rate %.3f [%.3f, %.3f] over %d tasks x %d runs (%d errors) in %.0fs -> %s",

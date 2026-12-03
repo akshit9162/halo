@@ -123,6 +123,14 @@ def _batches(env: str, seeds: Sequence[int], max_turns: int | None) -> list[tupl
     raise ValueError(f"env must be one of {ENVIRONMENTS}, got {env!r}")
 
 
+def _episode(env: str, run: int, task: Any, sample: dict[str, Any]) -> dict[str, Any]:
+    trajectory = sample.get("trajectory") or {}
+    return {
+        "env": env, "run": run, "task": task, "success": sample.get("success"), "reward": sample.get("reward"),
+        "messages": trajectory.get("messages", []), "gst": (trajectory.get("info") or {}).get("gst") or {},
+    }  # fmt: skip
+
+
 async def evaluate(
     client: Any,
     *,
@@ -135,9 +143,11 @@ async def evaluate(
     max_tokens: int = 4096,
     max_turns: int | None = None,
     max_workers: int = 64,
+    trajectories: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """``runs`` passes over every seed, sampling seeds ``seed``..``seed+runs-1``. A sample the driver lost (endpoint
-    fault) counts as a failure and is reported under ``errors``."""
+    fault) counts as a failure and is reported under ``errors``. A ``trajectories`` list receives every episode:
+    its tier, run, task id, verdict, reward, messages and the grader's ``gst`` record."""
     batches = _batches(env, seeds, max_turns)
     rollout = RolloutConfig(temperature=temperature, max_tokens=max_tokens, model_name=model, request_timeout=600.0)
     started = time.monotonic()
@@ -151,6 +161,8 @@ async def evaluate(
                 collect_trajectories=True,
             )  # fmt: skip
             run_samples += [(r["group"], s) for r in results for s in r["samples"]]
+            if trajectories is not None:
+                trajectories += [_episode(env, k, r["id"], s) for r in results for s in r["samples"]]
         per_run.append(sum(bool(s["success"]) for _, s in run_samples) / max(1, len(run_samples)))
         samples += run_samples
 

@@ -2,6 +2,7 @@
 
 import ast
 import asyncio
+import gzip
 import importlib.util
 import json
 import re
@@ -303,3 +304,46 @@ def test_env_all_scores_every_tier_on_one_server_and_summarizes(monkeypatch, tmp
     assert summary["mean_pass_rate"] == pytest.approx(sum(rates.values()) / len(rates))
     assert summary["mean_reward"] == pytest.approx(2 * sum(rates.values()) / len(rates))
     assert summary["pass_rate"] == {env: rates[env] for env in ENVIRONMENTS}
+
+
+def test_evaluate_hands_back_every_episode_when_asked():
+    seeds = range(1_600_000, 1_600_002)
+    logs = {}
+    for seed in seeds:
+        task = generate_law_task(seed)
+        logs[law_row(seed)["prompt"]] = [
+            {"name": "submit_answer", "args": {"answer": task.answer, "citations": task.citations[:1]}}
+        ]
+    episodes = []
+    out = asyncio.run(
+        evaluate(ReplayClient(logs, key=lambda p: p), model="g", seeds=seeds, runs=2, env="gst_law_qa",
+                 trajectories=episodes)
+    )  # fmt: skip
+    assert out["pass_rate"] == 1.0 and "trajectories" not in out
+    assert sorted((e["run"], e["task"]) for e in episodes) == [(r, s) for r in (0, 1) for s in seeds]
+    first = episodes[0]
+    assert first["env"] == "gst_law_qa" and first["success"] is True and first["reward"] == 1.0
+    assert [m["role"] for m in first["messages"]] == ["system", "user", "assistant", "tool"]
+    assert first["gst"]["passed"] is True and "fields" in first["gst"]
+
+
+def test_save_trajectories_writes_gzipped_jsonl_beside_each_result(monkeypatch, tmp_path):
+    eval_gst = _eval_script()
+
+    async def fake_evaluate(client, *, env, trajectories=None, **kwargs):
+        trajectories.append({"env": env, "run": 0, "task": 1, "messages": [{"role": "user", "content": "hi"}]})
+        return {"env": env, "pass_rate": 0.5, "pass_ci95": [0, 1], "mean_reward": 0.5, "n": 1, "runs": 1,
+                "errors": 0, "wall_seconds": 1.0}  # fmt: skip
+
+    monkeypatch.setattr(eval_gst, "evaluate", fake_evaluate)
+    monkeypatch.setattr(eval_gst, "_wait_ready", lambda *a, **k: None)
+    out = tmp_path / "law.json"
+    monkeypatch.setattr(
+        sys, "argv",
+        ["eval_gst.py", "--model", "m", "--env", "gst_law_qa", "--base_url", "http://x/v1", "--out", str(out),
+         "--save_trajectories"],
+    )  # fmt: skip
+    eval_gst.main()
+    with gzip.open(tmp_path / "law.trajectories.jsonl.gz", "rt") as f:
+        rows = [json.loads(line) for line in f]
+    assert rows == [{"env": "gst_law_qa", "run": 0, "task": 1, "messages": [{"role": "user", "content": "hi"}]}]

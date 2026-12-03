@@ -101,7 +101,8 @@ def eval_jobs(
     seeds: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """A vLLM server job and an eval client job in one network group; the client scores each of ``envs`` against the
-    server and uploads each result to the private ``<owner>/gst-eval-results`` dataset as ``<result_name>/<env>.json``."""
+    server and uploads each result to the private ``<owner>/gst-eval-results`` dataset as ``<result_name>/<env>.json``,
+    with its episodes beside it."""
     serve = ["vllm serve", model, "--host 0.0.0.0 --port 8000", '--api-key "$OPENAI_API_KEY"',
              "--seed 0 --max-model-len 32768", *serve_flags(model)]  # fmt: skip
     if adapter:
@@ -114,12 +115,14 @@ def eval_jobs(
                     "python examples/gst/eval_gst.py",
                     f"--model {ADAPTER_NAME if adapter else model}",
                     f"--base_url http://${{HF_NETWORK_GROUP_PREFIX}}{SERVER_ALIAS}:8000/v1",
-                    f"--env {env} --runs {runs} --out /workspace/{env}.json",
+                    f"--env {env} --runs {runs} --out /workspace/{env}.json --save_trajectories",
                     *([f"--seeds {seeds}"] if seeds else []),
                 ]
             ),
             f"hf upload {owner}/gst-eval-results /workspace/{env}.json {result_name}/{env}.json "
             "--repo-type dataset --private",
+            f"hf upload {owner}/gst-eval-results /workspace/{env}.trajectories.jsonl.gz "
+            f"{result_name}/{env}.trajectories.jsonl.gz --repo-type dataset --private",
         ]
     common = {"timeout": f"{hours:g}h", "network_group": group, "labels": {"project": "halo-gst", "kind": "eval"}}
     server = {

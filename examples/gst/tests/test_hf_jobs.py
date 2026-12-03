@@ -160,6 +160,11 @@ def test_eval_jobs_share_a_network_and_a_key():
         assert (
             f"hf upload me/gst-eval-results /workspace/{env}.json base/{env}.json --repo-type dataset --private" in c
         )
+        assert (  # the episodes, for White Circle's policy checks and the writeup
+            f"hf upload me/gst-eval-results /workspace/{env}.trajectories.jsonl.gz "
+            f"base/{env}.trajectories.jsonl.gz --repo-type dataset --private" in c
+        )
+    assert c.count("--save_trajectories") == 2
     base_server, base_client = eval_jobs(
         model="Qwen/Qwen3-4B-Instruct-2507", adapter=None, envs=("gst_filing",), runs=1,
         code_revision="abc", owner="me", hours=1, group="g", api_key="k", result_name="r",
