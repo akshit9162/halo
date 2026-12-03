@@ -257,6 +257,7 @@ GRPO_RECIPE = HERE / "recipes" / "qwen3-4b-grpo.yaml"
 
 def test_grpo_recipe_trains_every_tier_from_the_sft_model():
     cfg = yaml.safe_load(GRPO_RECIPE.read_text())
+    assert cfg.get("test_size") is None  # Halo takes a proportion in (0, 1); unset keeps the prompts' train-only split
     assert cfg["model_name_or_path"] == "akshitgupta9162/gst-qwen3-4b-sft-merged"
     assert cfg["environment_type"] == "gst_mixed" and cfg["max_turns"] == 40
     assert cfg["dataset"] == ["akshitgupta9162/gst-mixed-prompts@train"]

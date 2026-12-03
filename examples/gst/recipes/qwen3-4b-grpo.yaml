@@ -28,7 +28,6 @@ rollout_max_episode_tokens: 24576
 dataset:
 - akshitgupta9162/gst-mixed-prompts@train
 context_fields: [seed, tier, client_summary]
-test_size: 0.0
 
 # --- GRPO ---
 num_generations: 8
