@@ -46,6 +46,7 @@ lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_p
 # --- Training ---
 per_device_train_batch_size: 1   # each episode forwards alone, trimmed to its own length (4 padded to ~28k OOMed an H200)
 gradient_accumulation_steps: 32   # 32 episodes (4 tasks x 8) per step
+train_on_sampled_tokens: false   # one row per episode: a row per turn re-forwards the history ~20 times (15 min/step)
 use_chunked_grpo_logprobs: true   # log-probs in vocab chunks: no [rows, tokens, 151936] logits plane
 max_steps: 150
 learning_rate: 1.0e-05

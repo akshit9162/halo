@@ -273,6 +273,9 @@ def test_grpo_recipe_trains_one_trimmed_episode_per_forward():
     assert cfg["use_chunked_grpo_logprobs"] is True  # no [rows, tokens, 151936] logits plane
     episodes = cfg["per_device_train_batch_size"] * cfg["gradient_accumulation_steps"]
     assert episodes == 32 and episodes % cfg["num_generations"] == 0
+    # One row per assistant turn re-forwards the whole history ~20 times an episode: 15 min a step in the smoke run.
+    assert cfg["train_on_sampled_tokens"] is False  # one re-rendered row per episode
+    assert not cfg.get("enable_prefetch")  # prefetch's staleness needs the IS correction the single row turns off
 
 
 def test_merge_job_folds_the_adapter_and_uploads_a_full_model():
