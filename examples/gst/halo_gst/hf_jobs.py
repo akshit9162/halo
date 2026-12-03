@@ -151,7 +151,7 @@ def merge_job(*, adapter_repo: str, out_repo: str, code_revision: str, hours: fl
         [
             "set -euo pipefail",
             *_CODE_SETUP,
-            f"hf download {adapter_repo} --local-dir /workspace/adapter --exclude 'checkpoint-*/*' 'log/*'",
+            f"hf download {adapter_repo} --local-dir /workspace/adapter --exclude 'checkpoint-*/*' --exclude 'log/*'",
             "python scripts/after_training/merge_peft_adapters.py --adapter_dir /workspace/adapter "
             "--output_dir /workspace/merged --streaming",
             f"hf upload {out_repo} /workspace/merged . --private --commit-message 'merged {adapter_repo}'",

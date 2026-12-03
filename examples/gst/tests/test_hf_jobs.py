@@ -1,6 +1,7 @@
 """Hugging Face Jobs launcher: each job is built from one recipe, mounts this checkout's code at a pinned revision,
 reserves its worst case against the HF credit before it starts and settles from the job's own clock."""
 
+import shlex
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -269,6 +270,15 @@ def test_merge_job_folds_the_adapter_and_uploads_a_full_model():
     assert job["image"] == HALO_IMAGE and job["flavor"] == "cpu-upgrade"
     s = job["command"][-1]
     assert "hf download me/sft --local-dir /workspace/adapter" in s
+    download = shlex.split(next(line for line in s.splitlines() if line.startswith("hf download")))
+    takes_value = {"--local-dir", "--exclude", "--include"}
+    positional = [
+        t for i, t in enumerate(download[2:], 2) if not t.startswith("-") and download[i - 1] not in takes_value
+    ]
+    assert positional == ["me/sft"], (
+        f"hf download would fetch {positional[1:]} as file names"
+    )  # it then ignores --exclude
+    assert {"checkpoint-*/*", "log/*"} <= {download[i + 1] for i, t in enumerate(download) if t == "--exclude"}
     assert "python scripts/after_training/merge_peft_adapters.py --adapter_dir /workspace/adapter" in s
     assert "--output_dir /workspace/merged" in s and "hf upload me/sft-merged /workspace/merged . --private" in s
 
