@@ -50,12 +50,22 @@ class _SeededClient:
         return await self._client.chat.completions.create(**request, seed=self._seed)
 
 
-def _rate(passed: int, n: int) -> dict[str, Any]:
-    lo, hi = wilson(passed, n) if n else (0.0, 0.0)
-    return {"pass_rate": passed / n if n else 0.0, "pass_ci95": [lo, hi], "n": n}
+def rate_with_intervals(passed: int, n: int, tasks: int) -> dict[str, Any]:
+    """The pass rate of ``n`` episodes over ``tasks`` tasks. ``pass_ci95`` counts tasks, not episodes: a task's
+    repeated runs are correlated, so it takes the worst case, runs that always agree; ``pass_ci95_episodes`` treats
+    every episode as an independent draw."""
+    rate = passed / n if n else 0.0
+    return {
+        "pass_rate": rate,
+        "pass_ci95": list(wilson(rate * tasks, tasks)) if tasks else [0.0, 1.0],
+        "pass_ci95_episodes": list(wilson(passed, n)) if n else [0.0, 1.0],
+        "n": n,
+    }
 
 
 ENVIRONMENTS = ("gst_filing", "gst_cycle", "gst_prefile", "gst_import", "gst_gstr1", "gst_recon", "gst_law_qa")
+# Law eval questions differ from train questions only in dates and amounts: reported, kept out of the headline mean.
+IN_DISTRIBUTION = ("gst_law_qa",)
 DEFAULT_SEEDS: dict[str, Sequence[int]] = {env: TIER_ROWS[env][1] for env in ENVIRONMENTS}
 METRICS = {
     "gst_filing": METRIC,
@@ -172,7 +182,8 @@ async def evaluate(
     def summary(subset: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
         passed = sum(bool(s["success"]) for _, s in subset)
         rewards = [s["reward"] or 0.0 for _, s in subset]
-        return {**_rate(passed, len(subset)), "mean_reward": sum(rewards) / max(1, len(rewards))}
+        tasks = len(subset) // runs
+        return {**rate_with_intervals(passed, len(subset), tasks), "mean_reward": sum(rewards) / max(1, len(rewards))}
 
     n = sum(len(examples) for _, examples in batches)
     result = {

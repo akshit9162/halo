@@ -23,6 +23,7 @@ from halo_gst.hf_jobs import (
     sft_job,
     with_retries,
 )
+from halo_gst.serving import serve_command
 
 HERE = Path(__file__).resolve().parents[1]
 RECIPE = HERE / "recipes" / "qwen3-4b-sft.yaml"
@@ -153,9 +154,9 @@ def test_eval_jobs_share_a_network_and_a_key():
     assert "vllm serve Qwen/Qwen3-4B-Instruct-2507" in s and "--tool-call-parser hermes" in s
     assert '--api-key "$OPENAI_API_KEY"' in s and "--lora-modules gst=me/gst-sft" in s
     assert server["secrets"]["OPENAI_API_KEY"] == client["secrets"]["OPENAI_API_KEY"] == "k3y"
-    assert "python examples/gst/eval_gst.py" in c and "--adapter gst" not in c
+    assert "python examples/gst/eval_gst.py" in c and "--model Qwen/Qwen3-4B-Instruct-2507 --adapter me/gst-sft" in c
     assert "--base_url http://${HF_NETWORK_GROUP_PREFIX}rollout:8000/v1" in c
-    assert "--env gst_cycle" in c and "--env gst_law_qa" in c and "--runs 3" in c and "--model gst" in c
+    assert "--env gst_cycle" in c and "--env gst_law_qa" in c and "--runs 3" in c
     for env in ("gst_cycle", "gst_law_qa"):
         assert (
             f"hf upload me/gst-eval-results /workspace/{env}.json base/{env}.json --repo-type dataset --private" in c
@@ -170,6 +171,7 @@ def test_eval_jobs_share_a_network_and_a_key():
         code_revision="abc", owner="me", hours=1, group="g", api_key="k", result_name="r",
     )  # fmt: skip
     assert "--lora-modules" not in base_server["command"][-1]
+    assert shlex.join(serve_command("Qwen/Qwen3-4B-Instruct-2507", None)) in base_server["command"][-1]
     assert "--model Qwen/Qwen3-4B-Instruct-2507" in base_client["command"][-1]
 
 

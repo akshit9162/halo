@@ -1,4 +1,7 @@
-"""vLLM serve flags per model family, shared by the eval command and the rollout servers of the training recipes."""
+"""The vLLM serve command for the eval and the serve flags per model family, which the training recipes' rollout
+servers share."""
+
+SERVED_ADAPTER = "gst"  # the name a served LoRA adapter answers to
 
 # Matched by substring of the lowercased Hub id, first match wins. Each entry is the tool-call (and reasoning) parsing
 # the family's chat template needs; without it the server returns tool calls as plain text and every episode scores 0.
@@ -31,3 +34,28 @@ def serve_flags(model: str) -> list[str]:
         f"no vLLM tool-call flags known for {model!r}: add its family to SERVE_FLAGS in halo_gst/serving.py, "
         "or serve it yourself and pass --base_url"
     )
+
+
+def serve_command(
+    model: str,
+    adapter: str | None,
+    *,
+    port: int = 8000,
+    seed: int = 0,
+    max_model_len: int = 32768,
+    tensor_parallel_size: int = 1,
+    max_lora_rank: int = 64,
+) -> list[str]:
+    """The command Halo's vLLM image runs to serve ``model``, with ``adapter`` as ``SERVED_ADAPTER`` when given."""
+    cmd = ["vllm", "serve", model, "--host", "0.0.0.0", "--port", str(port), "--seed", str(seed),
+           "--max-model-len", str(max_model_len), "--tensor-parallel-size", str(tensor_parallel_size),
+           *serve_flags(model)]  # fmt: skip
+    if adapter:
+        cmd += [
+            "--enable-lora",
+            "--max-lora-rank",
+            str(max_lora_rank),
+            "--lora-modules",
+            f"{SERVED_ADAPTER}={adapter}",
+        ]
+    return cmd

@@ -6,6 +6,7 @@ import pickle
 import pytest
 from gst_env.cycle import SUMMARY_TOOL, TOOLS, generate_cycle_task
 from gst_env.expert import expert
+from gst_env.process import communication
 from halo_gst.cycle_env import GstCycleEnvironment, cycle_row
 from halo_gst.registry import register
 
@@ -68,6 +69,32 @@ def test_client_summary_variant_ends_only_after_summary():
     step = _replay(env, eid, log[-1:])
     assert step.done
     assert _objective(step) == 1.0
+
+
+def test_client_summary_variant_fails_an_episode_that_never_sends_the_summary():
+    env = GstCycleEnvironment(client_summary=True)
+    eid = _start(env, 6)
+    log = expert(generate_cycle_task(6), client_summary=True).log
+    _replay(env, eid, log[:-1])  # a correct GSTR-3B, then the episode ends on plain text
+    (step,) = env.step([eid], ["Filed. All done."], [{"content": "Filed. All done."}])
+    assert step.done
+    assert env.rollout_metrics(step.trajectory)[SOLVE_RATE_KEY] == 0.0
+    assert _objective(step) < 1.0
+
+
+@pytest.mark.parametrize(
+    ("message", "stated"),
+    [
+        ("Please pay Rs 12,345 in cash.", True),
+        ("Cash payable: Rs 12,345 (IGST 2,345, CGST 5,000, SGST 5,000).", True),
+        ("IGST 2,345 and CGST 5,000; the total is Rs 12,345.", True),
+        ("Please pay Rs 1, 2, 3, 12,345, 99,999 in cash.", False),  # the right figure buried in a list
+        ("Figures: 12,345 and 678.", False),  # never said what to pay
+    ],
+)
+def test_client_message_states_the_cash_to_pay_not_just_mentions_it(message, stated):
+    task = generate_cycle_task(6)
+    assert communication(task, message, 12345)["cash_stated"] is stated
 
 
 def test_filing_zero_cash_scores_below_one():

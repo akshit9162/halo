@@ -141,7 +141,6 @@ def test_browsing_without_filing_earns_nothing():
 
 
 def test_missing_seed_grades_invalid_not_zero():
-
     env = GstFilingEnvironment(max_turns=1)
     ids, _ = env.reset(["file the return"], [{}])
     step = _act(env, ids[0], "get_credit_ledger", {})
@@ -167,7 +166,6 @@ def test_session_dropped_after_grading():
 
 
 def test_builds_from_registry():
-
     register()
     register()  # idempotent: the wrapper and a Ray worker may both import it
     # EnvironmentConfig imports triton (GPU only); this is what its to_env_config() forwards for these settings.

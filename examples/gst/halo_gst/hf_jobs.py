@@ -4,6 +4,7 @@ this checkout's halo/, scripts/ and examples/gst, uploaded to a private code rep
 revision, so the run is reproducible from that commit."""
 
 import logging
+import shlex
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -13,7 +14,7 @@ import httpx
 from huggingface_hub import HfApi, Volume
 
 from halo_gst.budget import Budget
-from halo_gst.serving import serve_flags
+from halo_gst.serving import serve_command, serve_flags
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,6 @@ CODE_PATTERNS = ["halo/**", "scripts/**", "examples/gst/**"]
 CODE_IGNORE = ["**/__pycache__/**", "**/*.pyc", "**/.pytest_cache/**"]
 FLAVORS = {"H200": "h200", "A100": "a100-large", "CPU": "cpu-upgrade"}
 SERVER_ALIAS = "rollout"
-ADAPTER_NAME = "gst"
 TERMINAL = {"COMPLETED", "CANCELED", "ERROR", "DELETED"}
 RETRY_WAITS = (5, 15, 30, 60, 120)
 
@@ -103,17 +103,15 @@ def eval_jobs(
     """A vLLM server job and an eval client job in one network group; the client scores each of ``envs`` against the
     server and uploads each result to the private ``<owner>/gst-eval-results`` dataset as ``<result_name>/<env>.json``,
     with its episodes beside it."""
-    serve = ["vllm serve", model, "--host 0.0.0.0 --port 8000", '--api-key "$OPENAI_API_KEY"',
-             "--seed 0 --max-model-len 32768", *serve_flags(model)]  # fmt: skip
-    if adapter:
-        serve += ["--enable-lora --max-lora-rank 64", f"--lora-modules {ADAPTER_NAME}={adapter}"]
+    serve = [shlex.join(serve_command(model, adapter)), '--api-key "$OPENAI_API_KEY"']
     client_lines = []
     for env in envs:
         client_lines += [
             " ".join(
                 [
                     "python examples/gst/eval_gst.py",
-                    f"--model {ADAPTER_NAME if adapter else model}",
+                    f"--model {model}",
+                    *([f"--adapter {adapter}"] if adapter else []),
                     f"--base_url http://${{HF_NETWORK_GROUP_PREFIX}}{SERVER_ALIAS}:8000/v1",
                     f"--env {env} --runs {runs} --out /workspace/{env}.json --save_trajectories",
                     *([f"--seeds {seeds}"] if seeds else []),

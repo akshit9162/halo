@@ -448,6 +448,9 @@ class CycleSession:
         self.result = grade_cycle(self.task, filed)
         self.result["process"] = process_checks(self)
         self.result["process_score"] = process_score(self.result["process"])
+        if self.client_summary:  # a pass waits for the client message; an episode that ends here gets no summary credit
+            self.result.update(outcome_reward=self.result["reward"], outcome_passed=self.result["passed"],
+                               reward=round((1 - SUMMARY_WEIGHT) * self.result["reward"], 4), passed=False)
         return {"status": "filed"}
 
     def _t_send_client_summary(self, message: str) -> dict:
@@ -455,8 +458,8 @@ class CycleSession:
             return {"error": "file GSTR-3B first"}
         self.summary = str(message)
         comm = communication(self.task, self.summary, solve_cycle(self.task)["total_cash_payable"])
-        outcome = self.result["reward"]
-        self.result.update(outcome_reward=outcome, communication=comm,
+        outcome = self.result["outcome_reward"]
+        self.result.update(communication=comm,
                            reward=round((1 - SUMMARY_WEIGHT) * outcome + SUMMARY_WEIGHT * comm["passed"], 4),
-                           passed=self.result["passed"] and comm["passed"])
+                           passed=self.result["outcome_passed"] and comm["passed"])
         return {"status": "sent"}

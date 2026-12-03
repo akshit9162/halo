@@ -12,7 +12,7 @@ from .books import from_cycle_task
 from .gstr3b import compute
 
 MAX_TOOL_ERRORS = 2
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_STATED_AMOUNT = re.compile(r"\b(?:pay\w*|paid|due|total)\b[^.\d]*?(\d[\d,]*(?:\.\d+)?)", re.I)
 
 
 def _first(log: list[dict], name: str, ok_only: bool = True) -> int | None:
@@ -72,8 +72,8 @@ def follow_ups(task) -> list[str]:
 
 
 def communication(task, message: str, total_cash: float) -> dict:
-    numbers = [float(n.replace(",", "")) for n in _NUMBER.findall(message)]
-    cash_stated = any(abs(n - total_cash) <= 1 for n in numbers) or (
+    stated = [float(n.rstrip(",").replace(",", "")) for n in _STATED_AMOUNT.findall(message)]  # first figure after "pay"/"total"
+    cash_stated = any(abs(n - total_cash) <= 1 for n in stated) or (
         total_cash == 0 and re.search(r"\b(nil|no cash|nothing to pay)\b", message, re.I) is not None)
     missing = [x for x in follow_ups(task) if x not in message]
     return {"passed": cash_stated and not missing, "cash_stated": cash_stated, "missing_follow_ups": missing}

@@ -5,7 +5,10 @@ import asyncio
 import gzip
 import importlib.util
 import json
+import os
 import re
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,13 +18,15 @@ from gst_env.cycle import generate_cycle_task
 from gst_env.expert import Expert
 from gst_env.generator import generate_task
 from gst_env.solver import solve
+from gst_env.stats import wilson
 from halo_gst.datasets import TIER_ROWS, cycle_client_summary, difficulty_for
-from halo_gst.evaluate import DEFAULT_SEEDS, ENVIRONMENTS, evaluate, parse_seeds
+from halo_gst.evaluate import DEFAULT_SEEDS, ENVIRONMENTS, evaluate, parse_seeds, rate_with_intervals
 from halo_gst.gstr1_env import generate_gstr1_task, golden_gstr1
 from halo_gst.import_env import generate_import_task, golden_return
 from halo_gst.law_env import generate_law_task, law_row
 from halo_gst.prefile_env import generate_prefile_task, golden_corrections
 from halo_gst.recon_env import generate_recon_task, golden_reconciliation
+from halo_gst.serving import SERVED_ADAPTER, serve_command
 
 GST = Path(__file__).resolve().parents[1]
 _GSTIN = re.compile(r"filing GSTR-3B for (\S+)")
@@ -266,7 +271,7 @@ def test_readiness_check_sends_the_servers_key(monkeypatch):
         return SimpleNamespace(status_code=200 if seen[-1] == "Bearer k3y" else 401)
 
     monkeypatch.setattr(eval_gst.httpx, "get", get)
-    eval_gst._wait_ready("http://rollout:8000/v1", None, timeout=1)
+    eval_gst._wait_ready("http://rollout:8000/v1", timeout=1)
     assert seen == ["Bearer k3y"]
 
 
@@ -275,7 +280,7 @@ def test_a_refused_key_fails_at_once_instead_of_waiting_out_the_timeout(monkeypa
     monkeypatch.setattr(eval_gst.httpx, "get", lambda url, **kwargs: SimpleNamespace(status_code=401))
     monkeypatch.setattr(eval_gst.time, "sleep", lambda s: pytest.fail("waited on a 401"))
     with pytest.raises(SystemExit, match="401"):
-        eval_gst._wait_ready("http://rollout:8000/v1", None, timeout=600)
+        eval_gst._wait_ready("http://rollout:8000/v1", timeout=600)
 
 
 def test_env_all_scores_every_tier_on_one_server_and_summarizes(monkeypatch, tmp_path):
@@ -289,7 +294,6 @@ def test_env_all_scores_every_tier_on_one_server_and_summarizes(monkeypatch, tmp
 
     monkeypatch.setattr(eval_gst, "evaluate", fake_evaluate)
     monkeypatch.setattr(eval_gst, "_wait_ready", lambda *a, **k: None)
-    monkeypatch.setattr(eval_gst, "_serve", lambda args: pytest.fail("--base_url given, nothing to start"))
     monkeypatch.setattr(
         sys,
         "argv",
@@ -300,9 +304,11 @@ def test_env_all_scores_every_tier_on_one_server_and_summarizes(monkeypatch, tmp
     for env in ENVIRONMENTS:
         assert json.loads((tmp_path / f"{env}.json").read_text())["pass_rate"] == rates[env]
     summary = json.loads((tmp_path / "summary.json").read_text())
+    headline = [env for env in ENVIRONMENTS if env != "gst_law_qa"]  # law eval items are near duplicates of train
     assert summary["tiers"] == list(ENVIRONMENTS)
-    assert summary["mean_pass_rate"] == pytest.approx(sum(rates.values()) / len(rates))
-    assert summary["mean_reward"] == pytest.approx(2 * sum(rates.values()) / len(rates))
+    assert summary["headline_tiers"] == headline
+    assert summary["mean_pass_rate"] == pytest.approx(sum(rates[env] for env in headline) / len(headline))
+    assert summary["mean_reward"] == pytest.approx(2 * sum(rates[env] for env in headline) / len(headline))
     assert summary["pass_rate"] == {env: rates[env] for env in ENVIRONMENTS}
 
 
@@ -366,3 +372,91 @@ def test_limit_takes_the_first_tasks_of_each_tiers_own_eval_split(monkeypatch, t
     )  # fmt: skip
     eval_gst.main()
     assert scored == {env: list(DEFAULT_SEEDS[env])[:2] for env in ENVIRONMENTS}
+
+
+def test_interval_counts_tasks_not_repeated_runs():
+    # 30 episodes are 10 tasks x 3 runs: their runs agree, so the evidence is 10 tasks, not 30 draws
+    rate = rate_with_intervals(passed=15, n=30, tasks=10)
+    assert rate["pass_rate"] == 0.5
+    assert rate["pass_ci95"] == list(wilson(5, 10))
+    assert rate["pass_ci95_episodes"] == list(wilson(15, 30))
+    assert rate["pass_ci95"][1] - rate["pass_ci95"][0] > rate["pass_ci95_episodes"][1] - rate["pass_ci95_episodes"][0]
+
+
+def test_serve_command_serves_the_adapter_under_the_name_the_eval_asks_for():
+    cmd = serve_command("Qwen/Qwen3-4B-Instruct-2507", "me/gst-sft", port=8123)
+    assert cmd[:3] == ["vllm", "serve", "Qwen/Qwen3-4B-Instruct-2507"]
+    assert cmd[cmd.index("--port") + 1] == "8123"
+    assert "hermes" in cmd and cmd[cmd.index("--lora-modules") + 1] == f"{SERVED_ADAPTER}=me/gst-sft"
+    assert "--lora-modules" not in serve_command("Qwen/Qwen3-4B-Instruct-2507", None)
+
+
+def test_print_serve_command_prints_the_line_the_server_container_runs(monkeypatch, capsys):
+    eval_gst = _eval_script()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["eval_gst.py", "--model", "Qwen/Qwen3-4B-Instruct-2507", "--adapter", "me/a", "--print_serve_command"],
+    )
+    eval_gst.main()
+    assert capsys.readouterr().out.strip() == shlex.join(serve_command("Qwen/Qwen3-4B-Instruct-2507", "me/a"))
+
+
+def test_without_a_server_the_eval_says_how_to_start_one(monkeypatch):
+    eval_gst = _eval_script()
+    monkeypatch.setattr(sys, "argv", ["eval_gst.py", "--model", "m", "--out", "/tmp/x"])
+    with pytest.raises(SystemExit, match="eval.sh"):
+        eval_gst.main()
+
+
+def test_eval_asks_the_server_for_the_adapter_by_its_served_name(monkeypatch, tmp_path):
+    eval_gst, asked = _eval_script(), []
+
+    async def fake_evaluate(client, *, model, seeds, env, **kwargs):
+        asked.append(model)
+        return {"env": env, "pass_rate": 0.0, "pass_ci95": [0, 1], "mean_reward": 0.0, "n": 1, "runs": 1,
+                "errors": 0, "wall_seconds": 1.0}  # fmt: skip
+
+    monkeypatch.setattr(eval_gst, "evaluate", fake_evaluate)
+    monkeypatch.setattr(eval_gst, "_wait_ready", lambda *a, **k: None)
+    monkeypatch.setattr(sys, "argv", ["eval_gst.py", "--model", "m", "--adapter", "me/a", "--base_url", "http://x/v1",
+                                      "--env", "gst_recon", "--out", str(tmp_path / "r.json")])  # fmt: skip
+    eval_gst.main()
+    assert asked == [SERVED_ADAPTER]
+    assert json.loads((tmp_path / "r.json").read_text())["adapter"] == "me/a"
+
+
+def _fake_docker(tmp_path, eval_exit=0):
+    log = tmp_path / "docker.log"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$*" >> {log}\n'
+        'case "$*" in\n'
+        '  *--print_serve_command*) echo "vllm serve m --port 8000";;\n'
+        f"  *--base_url*) exit {eval_exit};;\n"
+        "esac\n"
+    )
+    (bin_dir / "docker").chmod(0o755)
+    return bin_dir, log
+
+
+@pytest.mark.parametrize("eval_exit", [0, 3])
+def test_eval_sh_serves_scores_and_always_removes_the_server(tmp_path, eval_exit):
+    bin_dir, log = _fake_docker(tmp_path, eval_exit)
+    script = Path(__file__).resolve().parents[1] / "eval.sh"
+    done = subprocess.run(
+        ["bash", str(script), str(tmp_path / "out"), "--model", "m", "--limit", "2"],
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}, capture_output=True, text=True,
+    )  # fmt: skip
+    assert done.returncode == eval_exit
+    calls = log.read_text().splitlines()
+    assert "--print_serve_command" in calls[0] and "halo:hopper" in calls[0]
+    assert (
+        calls[1].startswith("run -d")
+        and "halo:vllm-0.32.0" in calls[1]
+        and "exec vllm serve m --port 8000" in calls[1]
+    )
+    assert "--base_url http://localhost:8000/v1" in calls[2] and "--limit 2" in calls[2] and "--env all" in calls[2]
+    assert calls[3].startswith("rm -f")
