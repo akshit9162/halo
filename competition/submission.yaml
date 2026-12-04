@@ -28,13 +28,13 @@ track: "ft-hf"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: ["nebius", "firecrawl"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Qwen3-4B learns to file Indian GST returns with tools: SFT on a scripted expert's episodes, scored on seven tiers"
+title: "Qwen3-4B learns to file Indian GST returns with tools: SFT on a scripted expert's episodes and Kimi-K3's worked filings, scored on seven tiers"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "gst-env (examples/gst) adds seven GST compliance environments to Halo, from one law question to a full monthly cycle (GSTR-1, IMS, GSTR-3B and a client message), each graded by code against a solver. A scripted expert generates tool-call episodes; Halo SFT trains a LoRA on Qwen3-4B-Instruct-2507 with examples/gst/recipes/qwen3-4b-sft.yaml. Eval tasks come from seeds no training row uses, and the law tier's eval questions are checked against every training prompt. The mean pass rate over the seven tiers goes from 0.006 to 0.321."
+description: "gst-env (examples/gst) adds seven GST compliance environments to Halo, from one law question to a full monthly cycle (GSTR-1, IMS, GSTR-3B and a client message), each graded by code against a solver. A scripted expert generates tool-call episodes; Kimi-K3 (Nebius Token Factory) adds episodes that write the filing arithmetic out, kept only if they pass and replay to full marks (examples/gst/distill). Halo SFT trains a LoRA on Qwen3-4B-Instruct-2507 with examples/gst/recipes/qwen3-4b-sft-v2.yaml. Eval tasks come from seeds no training row uses, and the law tier's eval questions are checked against every training prompt. The mean pass rate over six held-out tiers goes from 0.001 to 0.219, and GSTR-3B filing from 0 to 0.129."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,11 +54,11 @@ base_commit: "a7d02b5d56f41fd53ab51a26f8fa7770c5405388"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft"       # ONE command that reproduces your result
-  config: "examples/gst/recipes/qwen3-4b-sft.yaml"        # path of the configuration it uses, if any
+  command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft-v2"       # ONE command that reproduces your result
+  config: "examples/gst/recipes/qwen3-4b-sft-v2.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 35     # how long the command takes on that hardware
+  minutes: 50     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -71,7 +71,7 @@ result:
   metric: "mean pass rate over six held-out GST tiers (each task passes only if every graded field is right); the law tier is reported outside the mean"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction of tasks"
   baseline: 0.001    # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.211       # the same WITH it
+  value: 0.219       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 0
   conditions: "vLLM on one H200, temperature 0.7, 4096 tokens a turn, sampling seeds 0-2 over 300 filing and 200 tasks in each other tier; 95% Wilson intervals over tasks (a task's runs counted as one) in each tier's JSON, over tasks x runs as pass_ci95_episodes"    # anything else that fixes the measurement: batch size, context length, sampling settings
@@ -80,13 +80,13 @@ result:
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-    - {label: "gst_filing (GSTR-3B), 300 tasks", baseline: 0.001, value: 0.000}
-    - {label: "gst_cycle (monthly cycle), 200 tasks", baseline: 0.000, value: 0.128}
+    - {label: "gst_filing (GSTR-3B), 300 tasks", baseline: 0.001, value: 0.129}
+    - {label: "gst_cycle (monthly cycle), 200 tasks", baseline: 0.000, value: 0.103}
     - {label: "gst_prefile (pre-filing check), 200 tasks", baseline: 0.000, value: 0.000}
     - {label: "gst_import (portal/Tally import), 200 tasks", baseline: 0.000, value: 0.000}
-    - {label: "gst_gstr1 (GSTR-1), 200 tasks", baseline: 0.000, value: 0.225}
-    - {label: "gst_recon (ITC reconciliation), 200 tasks", baseline: 0.003, value: 0.912}
-    - {label: "gst_law_qa (in-distribution, outside the mean), 200 tasks", baseline: 0.045, value: 1.000}
+    - {label: "gst_gstr1 (GSTR-1), 200 tasks", baseline: 0.000, value: 0.230}
+    - {label: "gst_recon (ITC reconciliation), 200 tasks", baseline: 0.003, value: 0.852}
+    - {label: "gst_law_qa (in-distribution, outside the mean), 200 tasks", baseline: 0.045, value: 0.998}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -109,14 +109,14 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "akshitgupta9162/gst-qwen3-4b-sft"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "akshitgupta9162/gst-qwen3-4b-sft-v2"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: "examples/gst/recipes/qwen3-4b-sft.yaml"            # path of the Halo config you trained with
-  command: "python scripts/training/sft.py examples/gst/recipes/qwen3-4b-sft.yaml --report_to=none --output_dir=/workspace/out"           # the training command you ran. Its seed goes in result.seed.
-  dataset: "akshitgupta9162/gst3b-sft and the six tier sets examples/gst/recipes/qwen3-4b-sft.yaml lists"           # where your FULL training dataset is, on HuggingFace
-  dataset_code: "examples/gst/data/build.py"      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  recipe: "examples/gst/recipes/qwen3-4b-sft-v2.yaml"            # path of the Halo config you trained with
+  command: "python scripts/training/sft.py examples/gst/recipes/qwen3-4b-sft-v2.yaml --report_to=none --output_dir=/workspace/out"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "akshitgupta9162/gst-mix-v2-sft (the whole mix in one dataset)"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "examples/gst/distill/build_mix_v2.py (the mix; teacher.py and teacher_rows.py make the Kimi-K3 rows, examples/gst/data/build.py the scripted rows)"      # path of the code that generated it
+  generated_with: ["nebius: moonshotai/Kimi-K3"]    # models that generated the data, each as "<service>: <model>"
+  eval_command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft-v2"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "generated from seeds by examples/gst/halo_gst (each tier's eval split, no dataset download); the first 50 eval tasks of each tier are also published as akshitgupta9162/gst-mixed-eval"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
@@ -127,7 +127,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
+  used: "Nebius Token Factory: Kimi-K3 as the teacher for the 224 distillation episodes the submitted model trains on, and gpt-oss-120b, Qwen3-30B-A3B, DeepSeek-V4.1-Flash and Kimi-K3 as hosted baselines on the same evaluator. Firecrawl: fetched the 27 CGST Act provisions of the law tier's corpus from CBIC's public repository, once."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -156,7 +156,7 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: ["https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507", "https://github.com/vllm-project/vllm", "CGST Act, 2017 and the GSTN return formats (public law)"]       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on: ["https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507", "moonshotai/Kimi-K3 (teacher episodes, via Nebius Token Factory)", "https://github.com/vllm-project/vllm", "CGST Act, 2017 and the GSTN return formats (public law)"]       # anyone else's published work you reused. You only get credit for what you add on top.
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
@@ -165,8 +165,8 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
 artifacts: ["competition/results"]       # paths with logs, traces or profiles
 agents:          # coding agents used: - {name: "Claude Code", model: "..."}
   - {name: "Claude Code", model: "claude-opus-5-5"}
-notes: "The training data is written by a scripted expert (code, no model), so generated_with is empty. Eval tasks use seeds no training row uses; a task's content (invoices, registers, portal files) is generated from its seed and reaches the model in tool responses, so the prompts of all tiers look alike by design (test_no_eval_task_content_in_train checks the content). The law tier is the exception: its eval questions cover 3 of its 9 templates and differ from training questions only in dates and amounts, so it is reported as an in-distribution check and left out of the headline mean. eval.sh needs Docker and one GPU: vLLM runs in Halo's vLLM image, the eval in the Halo image; with a server already up, python examples/gst/eval_gst.py --model <model> [--adapter <id>] --env all --out <dir> reads VLLM_SERVER_URL, and --print_serve_command prints the vLLM launch command."           # free form: anything else the judges should know
-limitations: "Filing, pre-filing and import stay at 0 passes after SFT (filing's mean reward rises, its pass rate does not). Training and eval use generated tasks, not real taxpayer data. Not tested: other base models, full fine-tuning, real GSTN portal exports."     # free form: where it does not help, what it costs, what you did not test
+notes: "Most training rows are written by a scripted expert (code, no model); 224 are Kimi-K3 episodes on training-pool seeds, each replayed through a fresh environment to full marks, weighted 3x. A first SFT model on scripted rows alone (akshitgupta9162/gst-qwen3-4b-sft, competition/results/qwen3-4b-sft) scored 0.211 with filing at 0; the two means are within each other's intervals, and this one files returns. Eval tasks use seeds no training row uses; a task's content (invoices, registers, portal files) is generated from its seed and reaches the model in tool responses, so the prompts of all tiers look alike by design (test_no_eval_task_content_in_train checks the content). The law tier is the exception: its eval questions cover 3 of its 9 templates and differ from training questions only in dates and amounts, so it is reported as an in-distribution check and left out of the headline mean. eval.sh needs Docker and one GPU: vLLM runs in Halo's vLLM image, the eval in the Halo image; with a server already up, python examples/gst/eval_gst.py --model <model> [--adapter <id>] --env all --out <dir> reads VLLM_SERVER_URL, and --print_serve_command prints the vLLM launch command."           # free form: anything else the judges should know
+limitations: "Pre-filing and import stay at 0 passes, and filing passes only easy and some medium tasks (none of the hard ones). Against the scripted-only model, recon falls from 0.912 to 0.852 and cycle from 0.128 to 0.103, and the eval takes longer because the model writes its working out. Training and eval use generated tasks, not real taxpayer data. Not tested: other base models, full fine-tuning, real GSTN portal exports."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
