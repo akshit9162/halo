@@ -7,7 +7,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 - Track: ft-hf
 - Model: Qwen/Qwen3-4B-Instruct-2507
-- Best-use tracks: nebius, firecrawl
+- Best-use tracks: nebius, firecrawl, white-circle
 - Team lead: @akshit9162
 - Branch of the public fork that holds the final code: work
 
@@ -40,6 +40,10 @@ tier's JSON carries a 95% interval over tasks.
 
 A first model trained on the scripted rows alone scored 0.211 with filing at 0 (`competition/results/qwen3-4b-sft`).
 The two means are within each other's intervals; this one files returns.
+
+White Circle, as a second check: five GST integrity policies over 210 of these eval episodes. "Invented figures"
+flags 51% of the episodes the grader failed and 12% of those it passed; the evasion and skipped-records policies mostly
+flag correct practice, such as rejecting an unmatched supplier invoice (`competition/results/whitecircle`).
 
 ## How to reproduce
 
