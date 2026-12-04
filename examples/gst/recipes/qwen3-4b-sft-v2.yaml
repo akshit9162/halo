@@ -1,0 +1,57 @@
+# SFT v2: v1's recipe on a new mix. Kimi-K3 episodes that show their arithmetic on the page (passing, replayed to full
+# marks, training seeds only; 224 rows) weighted 3x, beside 1,000 scripted filing and import rows and all the rest.
+# Launch: python examples/gst/launch_hf.py sft examples/gst/recipes/qwen3-4b-sft-v2.yaml --out-repo <user>/gst-qwen3-4b-sft-v2
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+
+# --- Dataset ---
+dataset:
+- akshitgupta9162/gst-mix-v2-sft@train
+conversation_field: messages
+tools_field: tools
+assistant_message_template: "<|im_start|>assistant\n"
+test_size: 0.01
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1.0
+gradient_accumulation_steps: 16
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 20
+
+# --- Sequence Length & Packing ---
+max_length: 16384   # the longest worked example is ~9.3k tokens
+packing: true
+
+# --- Output ---
+output_dir: checkpoints/gst-qwen3-4b-sft-v2
+eval_strategy: steps
+eval_steps: 200
+save_strategy: steps
+save_steps: 200
+save_total_limit: 2
+save_only_model: true
+
+# --- Logging ---
+logging_steps: 5
+logging_first_step: true
+report_to: none
+seed: 0
