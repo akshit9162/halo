@@ -1,0 +1,65 @@
+{
+  "metric": "GST monthly cycle pass rate (GSTR-1, IMS, GSTR-3B and client message all correct)",
+  "env": "gst_cycle",
+  "model": "gst",
+  "pass_rate": 0.10333333333333333,
+  "pass_ci95": [
+    0.06835862250836156,
+    0.15325866998234902
+  ],
+  "pass_ci95_episodes": [
+    0.08144748866097797,
+    0.1302661275556708
+  ],
+  "n": 200,
+  "mean_reward": 0.5701350000000001,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.105,
+    0.105,
+    0.1
+  ],
+  "by_difficulty": {
+    "client_summary": {
+      "pass_rate": 0.08666666666666667,
+      "pass_ci95": [
+        0.045725250734210174,
+        0.15818937491482682
+      ],
+      "pass_ci95_episodes": [
+        0.059828897343092456,
+        0.12395595903199491
+      ],
+      "n": 300,
+      "mean_reward": 0.5253150000000001
+    },
+    "no_summary": {
+      "pass_rate": 0.12,
+      "pass_ci95": [
+        0.06999406407369686,
+        0.19812099499074032
+      ],
+      "pass_ci95_episodes": [
+        0.08795084408657444,
+        0.16165781419374778
+      ],
+      "n": 300,
+      "mean_reward": 0.614955
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1100000,
+    1100200
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 449.1,
+  "mean_process_score": 0.9995236666666667,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter": "akshitgupta9162/gst-qwen3-4b-sft-v2"
+}

@@ -1,0 +1,51 @@
+{
+  "metric": "Pre-filing review pass rate (every wrong GSTR-3B cell corrected, nothing right broken)",
+  "env": "gst_prefile",
+  "model": "gst",
+  "pass_rate": 0.0,
+  "pass_ci95": [
+    0.0,
+    0.018845326668962936
+  ],
+  "pass_ci95_episodes": [
+    4.336808689942018e-19,
+    0.006361701113422819
+  ],
+  "n": 200,
+  "mean_reward": 0.181001405,
+  "runs": 3,
+  "per_run_pass_rate": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "by_difficulty": {
+    "prefile": {
+      "pass_rate": 0.0,
+      "pass_ci95": [
+        0.0,
+        0.018845326668962936
+      ],
+      "pass_ci95_episodes": [
+        4.336808689942018e-19,
+        0.006361701113422819
+      ],
+      "n": 600,
+      "mean_reward": 0.181001405
+    }
+  },
+  "errors": 0,
+  "seeds": [
+    1200000,
+    1200200
+  ],
+  "sampling_seeds": [
+    0,
+    1,
+    2
+  ],
+  "temperature": 0.7,
+  "wall_seconds": 199.3,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter": "akshitgupta9162/gst-qwen3-4b-sft-v2"
+}
