@@ -118,7 +118,7 @@ finetune:
   generated_with: ["nebius: moonshotai/Kimi-K3"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "bash examples/gst/eval.sh /tmp/gst-eval-sft --model Qwen/Qwen3-4B-Instruct-2507 --adapter akshitgupta9162/gst-qwen3-4b-sft-v2"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "generated from seeds by examples/gst/halo_gst (each tier's eval split, no dataset download); the first 50 eval tasks of each tier are also published as akshitgupta9162/gst-mixed-eval"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/aksh7ttt/status/2130572169252126953"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
